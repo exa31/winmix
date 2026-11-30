@@ -1,0 +1,41 @@
+<UserControl x:Class="WinMix.UI.VerticalVuMeter"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="10"
+             Height="116"
+             IsHitTestVisible="False">
+    <Grid x:Name="RootGrid">
+        <!-- Modern Windows 11 Smooth Gradient Meter -->
+        <Grid x:Name="ModernPanel" Visibility="Visible">
+            <Border CornerRadius="4" Background="#16808080">
+                <Grid ClipToBounds="True">
+                    <Rectangle x:Name="ModernFill" VerticalAlignment="Bottom" Height="0" RadiusX="3" RadiusY="3">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
+                                <GradientStop Color="#40D966" Offset="0.0"/>
+                                <GradientStop Color="#FABF33" Offset="0.65"/>
+                                <GradientStop Color="#F24040" Offset="1.0"/>
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                    <Rectangle x:Name="ModernPeak"
+                               VerticalAlignment="Bottom"
+                               Height="2"
+                               Fill="#E0F0F4FA"
+                               Visibility="Collapsed"/>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Classic SndVol 16-LED Segmented Meter -->
+        <Border x:Name="ClassicPanel"
+                Visibility="Collapsed"
+                Background="#1C1C1E"
+                BorderBrush="#5A5A5E"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="1">
+            <UniformGrid x:Name="LedGrid" Rows="16" Columns="1"/>
+        </Border>
+    </Grid>
+</UserControl>

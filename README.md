@@ -1,11 +1,13 @@
 # 🎚️ WinMix
 
-> **Open-Source Sound Mixer for macOS**  
-> The Windows-style per-application volume mixer for macOS, built with Swift, SwiftUI, and low-latency C CoreAudio Process Taps.
+> **Open-Source Sound Mixer & Anti-Ducking Utility for macOS & Windows 10/11**  
+> Per-application volume mixer bergaya Windows klasik & Windows 11 dengan proteksi aktif anti-ducking untuk panggilan WhatsApp / VoIP.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-macOS%2014.4%2B-lightgrey.svg)](https://apple.com)
+[![macOS](https://img.shields.io/badge/macOS-14.4%2B-lightgrey.svg)](https://apple.com)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20(.NET%208%20WPF)-0078D4.svg)](windows/)
 [![Swift](https://img.shields.io/badge/Swift-6.0%2B-orange.svg)](https://swift.org)
+[![C#](https://img.shields.io/badge/C%23-.NET%208%20WPF%20%2B%20WASAPI-512BD4.svg)](windows/)
 
 ---
 
@@ -48,7 +50,31 @@ Unduh rilis terbaru langsung dari [GitHub Releases](https://github.com/exa31/win
 
 ---
 
-## 🛠️ Cara Build & Install
+## 🪟 WinMix untuk Windows 10 / 11 (`windows/` — Native C# .NET 8 WPF)
+
+Tersedia project native **C# (.NET 8 WPF + COM WASAPI)** di subfolder [`windows/`](windows/) agar Anda dapat membukanya langsung di **Visual Studio** atau mem-build file `.exe` untuk mengatasi ducking panggilan **WhatsApp Desktop / WhatsApp Web / Discord / Zoom / Teams** di Windows.
+
+### Fitur Versi Windows (`windows/`):
+- **3-Layer Anti-Ducking WhatsApp & VoIP**:
+  1. Menyetel kebijakan sistem `HKCU\Software\Microsoft\Multimedia\Audio\UserDuckingPreference = 3` (*Do nothing*).
+  2. Mengaktifkan `IAudioSessionControl2.SetDuckingPreference(true)` per sesi aplikasi non-call agar Windows Audio Service (`AudioSrv`) tidak memotong volume secara mendadak.
+  3. **Active Volume Lock & Restore**: Mengunci sesi via `ISimpleAudioVolume` + `IAudioVolumeDuckNotification` sehingga jika Windows atau driver menurunkan volume saat panggilan WA berlangsung, WinMix langsung mengembalikannya ke 100%, serta mendukung toggle mulus **100% ↔ 25% (Ducking Normal)**.
+- **Per-App Mixer + Multi-Master Device**: Menampilkan setiap device output aktif berdampingan (*Master Devices*), fader vertikal kustom, VU meter real-time (Win11 Gradient & Classic 16-LED), dan ikon aplikasi asli Windows.
+- **System Tray Protection**: Menutup jendela (`X`) meminimalkan WinMix ke System Tray agar proteksi Anti-Ducking WA tetap aktif di background.
+
+### Cara Build & Run di Windows / GitHub Actions:
+- **Otomatis lewat GitHub Actions**: Workflow [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) otomatis menjalankan `dotnet test` dan mengompilasi `WinMix-Windows-x64-Standalone.exe` & `WinMix-Windows-x64.zip`.
+- **Manual di PC Windows / Visual Studio 2022**:
+  Buka `windows/WinMix.sln`, atau jalankan di PowerShell:
+  ```powershell
+  cd windows
+  dotnet test WinMix.sln -c Release
+  dotnet publish WinMix.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+  ```
+
+---
+
+## 🛠️ Cara Build & Install (macOS)
 
 Aplikasi dapat dikompilasi langsung menggunakan script satu langkah:
 

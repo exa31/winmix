@@ -1,0 +1,59 @@
+<UserControl x:Class="WinMix.UI.VerticalFader"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="56"
+             Height="116"
+             Background="Transparent"
+             Cursor="Hand">
+    <Canvas x:Name="FaderCanvas" Background="Transparent" ClipToBounds="False">
+        <!-- Scale Labels & Ticks -->
+        <TextBlock Canvas.Left="0" Canvas.Top="1" Text="100%" FontSize="8.5" Foreground="#88888E"/>
+        <Line X1="24" Y1="8" X2="29" Y2="8" Stroke="#6E6E74" StrokeThickness="1"/>
+
+        <Line X1="25" Y1="33" X2="29" Y2="33" Stroke="#58585E" StrokeThickness="1"/>
+
+        <TextBlock Canvas.Left="4" Canvas.Top="51" Text="50%" FontSize="8.5" Foreground="#88888E"/>
+        <Line X1="24" Y1="58" X2="29" Y2="58" Stroke="#6E6E74" StrokeThickness="1"/>
+
+        <Line X1="25" Y1="83" X2="29" Y2="83" Stroke="#58585E" StrokeThickness="1"/>
+
+        <TextBlock Canvas.Left="10" Canvas.Top="101" Text="0%" FontSize="8.5" Foreground="#88888E"/>
+        <Line X1="24" Y1="108" X2="29" Y2="108" Stroke="#6E6E74" StrokeThickness="1"/>
+
+        <!-- Vertical Track Background -->
+        <Border x:Name="TrackBg"
+                Canvas.Left="36.5"
+                Canvas.Top="8"
+                Width="5"
+                Height="100"
+                CornerRadius="2.5"
+                Background="#42444A"/>
+
+        <!-- Active Track Fill -->
+        <Border x:Name="ActiveFill"
+                Canvas.Left="36.5"
+                Canvas.Top="8"
+                Width="5"
+                Height="100"
+                CornerRadius="2.5"
+                Background="#0078D4"/>
+
+        <!-- Thumb Knob -->
+        <Border x:Name="ThumbKnob"
+                Canvas.Left="27"
+                Canvas.Top="3"
+                Width="24"
+                Height="10"
+                CornerRadius="3"
+                Background="#ECEEF2"
+                BorderBrush="#5A5C62"
+                BorderThickness="1">
+            <Rectangle x:Name="ThumbNotch"
+                       Width="12"
+                       Height="1.5"
+                       Fill="#0078D4"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"/>
+        </Border>
+    </Canvas>
+</UserControl>

@@ -1,5 +1,9 @@
 # Build artifacts
 build/
+windows/bin/
+windows/obj/
+windows/**/bin/
+windows/**/obj/
 *.o
 *.dSYM
 *.app

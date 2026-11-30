@@ -1,0 +1,84 @@
+name: Build WinMix for Windows (.NET 8 WPF)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/build-windows.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'windows/**'
+  release:
+    types: [ published ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build & Test Windows x64 (.NET 8 WPF)
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore windows/WinMix.sln
+
+      - name: Run xUnit tests
+        run: dotnet test windows/WinMix.sln -c Release --no-restore
+
+      - name: Publish standalone single-file .exe (no .NET runtime needed)
+        run: >
+          dotnet publish windows/WinMix.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -o dist/standalone
+
+      - name: Publish lightweight framework-dependent .exe
+        run: >
+          dotnet publish windows/WinMix.csproj
+          -c Release
+          -r win-x64
+          --self-contained false
+          -p:PublishSingleFile=true
+          -o dist/lightweight
+
+      - name: Package Windows artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release_out | Out-Null
+          Copy-Item "dist/standalone/WinMix.exe" "release_out/WinMix-Windows-x64-Standalone.exe"
+          Copy-Item "dist/lightweight/WinMix.exe" "release_out/WinMix-Windows-x64-Lightweight.exe"
+          Compress-Archive -Path "dist/standalone/WinMix.exe", "README.md", "LICENSE" -DestinationPath "release_out/WinMix-Windows-x64.zip" -Force
+
+      - name: Upload GitHub Actions build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinMix-Windows-x64
+          path: |
+            release_out/WinMix-Windows-x64-Standalone.exe
+            release_out/WinMix-Windows-x64-Lightweight.exe
+            release_out/WinMix-Windows-x64.zip
+
+      - name: Attach Windows binaries to GitHub Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release_out/WinMix-Windows-x64-Standalone.exe
+            release_out/WinMix-Windows-x64-Lightweight.exe
+            release_out/WinMix-Windows-x64.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

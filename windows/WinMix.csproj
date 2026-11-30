@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>WinMix</AssemblyName>
+    <RootNamespace>WinMix</RootNamespace>
+    <ApplicationIcon>Assets\winmix.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.2.0</Version>
+    <Company>WinMix Contributors</Company>
+    <Product>WinMix</Product>
+    <Description>Open-Source Windows Volume Mixer with Active WhatsApp/VoIP Anti-Ducking</Description>
+    <DefaultItemExcludes>$(DefaultItemExcludes);WinMix.Tests\**;WinMix.Tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\winmix.ico" />
+  </ItemGroup>
+
+</Project>
