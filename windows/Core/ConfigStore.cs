@@ -11,6 +11,7 @@ namespace WinMix.Core
         public bool IsClassicTheme { get; set; }
         public Dictionary<string, float> AppGains { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, bool> AppMutes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, string> AppOutputs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public uint? OriginalWindowsDuckingPref { get; set; }
         public bool MinimizeToTrayOnClose { get; set; } = true;
 
@@ -41,6 +42,7 @@ namespace WinMix.Core
                     {
                         parsed.AppGains = new Dictionary<string, float>(parsed.AppGains ?? new(), StringComparer.OrdinalIgnoreCase);
                         parsed.AppMutes = new Dictionary<string, bool>(parsed.AppMutes ?? new(), StringComparer.OrdinalIgnoreCase);
+                        parsed.AppOutputs = new Dictionary<string, string>(parsed.AppOutputs ?? new(), StringComparer.OrdinalIgnoreCase);
                         return parsed;
                     }
                 }
@@ -70,5 +72,49 @@ namespace WinMix.Core
         public bool? GetAppMute(string key) => AppMutes.TryGetValue(key, out bool m) ? m : null;
 
         public void SetAppMute(string key, bool muted) => AppMutes[key] = muted;
+
+        public string? GetAppOutput(string key)
+            => AppOutputs.TryGetValue(key, out string? ep) && !string.IsNullOrWhiteSpace(ep) ? ep : null;
+
+        public void SetAppOutput(string key, string? endpointId)
+        {
+            if (string.IsNullOrWhiteSpace(endpointId))
+            {
+                AppOutputs.Remove(key);
+            }
+            else
+            {
+                AppOutputs[key] = endpointId.Trim();
+            }
+        }
+
+        public bool CleanOrphanedOutputs(ISet<string> validEndpointIds)
+        {
+            if (AppOutputs.Count == 0 || validEndpointIds.Count == 0)
+            {
+                return false;
+            }
+
+            List<string>? toRemove = null;
+            foreach (var kv in AppOutputs)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Value) || !validEndpointIds.Contains(kv.Value))
+                {
+                    toRemove ??= new List<string>();
+                    toRemove.Add(kv.Key);
+                }
+            }
+
+            if (toRemove == null)
+            {
+                return false;
+            }
+
+            foreach (string key in toRemove)
+            {
+                AppOutputs.Remove(key);
+            }
+            return true;
+        }
     }
 }

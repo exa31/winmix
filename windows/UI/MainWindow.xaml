@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:WinMix.UI"
         Title="WinMix - Volume Mixer &amp; Anti-Ducking"
-        Width="620"
-        Height="415"
-        MinWidth="450"
-        MinHeight="325"
+        Width="650"
+        Height="445"
+        MinWidth="460"
+        MinHeight="355"
         Background="{Binding WindowBgBrush}"
         FontFamily="Segoe UI"
         WindowStartupLocation="CenterScreen">
@@ -55,6 +55,79 @@
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.82"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ThemedContextMenuStyle" TargetType="ContextMenu">
+            <Setter Property="HasDropShadow" Value="True"/>
+            <Setter Property="Padding" Value="4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ThemedMenuItemStyle" TargetType="MenuItem">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter Grid.Column="0"
+                                                  ContentSource="Icon"
+                                                  HorizontalAlignment="Left"
+                                                  VerticalAlignment="Center"/>
+                                <ContentPresenter Grid.Column="1"
+                                                  ContentSource="Header"
+                                                  RecognizesAccessKey="True"
+                                                  VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#260078D4"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.65"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                                <Setter Property="FontSize" Value="10"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ThemedSeparatorStyle" TargetType="Separator">
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="Margin" Value="6,3"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Background="{TemplateBinding Background}" SnapsToDevicePixels="True"/>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -228,37 +301,73 @@
                                             CornerRadius="{Binding CardCornerRadius}"
                                             ToolTip="{Binding ToolTipText}">
                                         <StackPanel HorizontalAlignment="Center">
-                                            <Path Data="{Binding DeviceIconGeometry}"
-                                                  Fill="{Binding DeviceIconBrush}"
-                                                  Width="24"
-                                                  Height="24"
-                                                  Stretch="Uniform"
-                                                  HorizontalAlignment="Center"
-                                                  Margin="0,2,0,5"/>
+                                            <!-- Clickable Device Header (Switch System Default Speaker / Manage) -->
+                                            <Button Style="{StaticResource FlatRoundedButtonStyle}"
+                                                    Click="OnDeviceHeaderClick"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    Padding="0"
+                                                    Margin="0,0,0,6">
+                                                <StackPanel HorizontalAlignment="Center">
+                                                    <Grid Height="28" Margin="0,0,0,5">
+                                                        <Path Data="{Binding DeviceIconGeometry}"
+                                                              Fill="{Binding DeviceIconBrush}"
+                                                              Width="24"
+                                                              Height="24"
+                                                              Stretch="Uniform"
+                                                              HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center"/>
+                                                    </Grid>
 
-                                            <!-- Role Badge -->
-                                            <Border Background="{Binding RoleBackground}"
-                                                    CornerRadius="8"
-                                                    Padding="6,1.5"
-                                                    HorizontalAlignment="Center"
-                                                    Margin="0,0,0,4">
-                                                <TextBlock Text="{Binding RoleLabel}"
-                                                           FontSize="8.5"
-                                                           FontWeight="Bold"
-                                                           Foreground="{Binding RoleForeground}"/>
-                                            </Border>
+                                                    <!-- Device Name -->
+                                                    <TextBlock Text="{Binding Name}"
+                                                               Width="88"
+                                                               Height="28"
+                                                               FontSize="10"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{Binding PrimaryTextBrush}"
+                                                               TextAlignment="Center"
+                                                               TextWrapping="Wrap"
+                                                               TextTrimming="CharacterEllipsis"/>
 
-                                            <!-- Device Name -->
-                                            <TextBlock Text="{Binding Name}"
-                                                       Width="88"
-                                                       Height="28"
-                                                       FontSize="10"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{Binding PrimaryTextBrush}"
-                                                       TextAlignment="Center"
-                                                       TextWrapping="Wrap"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       Margin="0,0,0,6"/>
+                                                    <!-- Role Badge (19px row aligned with App Status Badge) -->
+                                                    <Grid Height="19" Margin="0,1,0,4">
+                                                        <Border Background="{Binding RoleBackground}"
+                                                                CornerRadius="8"
+                                                                Padding="6,1.5"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding RoleLabel}"
+                                                                       FontSize="8"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="{Binding RoleForeground}"/>
+                                                        </Border>
+                                                    </Grid>
+
+                                                    <!-- Device Switcher Pill (22px row aligned with App Output Picker) -->
+                                                    <Border Background="{Binding SwitchPillBackground}"
+                                                            CornerRadius="9"
+                                                            Height="22"
+                                                            Padding="8,0"
+                                                            HorizontalAlignment="Center">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding SwitchPillLabel}"
+                                                                       FontSize="8.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{Binding SwitchPillForeground}"
+                                                                       VerticalAlignment="Center"/>
+                                                            <Path Data="M0,0 L3.5,3.5 L7,0"
+                                                                  Stroke="{Binding SwitchPillForeground}"
+                                                                  StrokeThickness="1.3"
+                                                                  Width="7"
+                                                                  Height="4"
+                                                                  Stretch="Uniform"
+                                                                  Margin="4,1,0,0"
+                                                                  VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Button>
 
                                             <!-- Fader + VU Meter -->
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,7">
@@ -315,7 +424,7 @@
 
                     <!-- Vertical Divider -->
                     <Border Width="1"
-                            Height="250"
+                            Height="275"
                             Background="{Binding ButtonBorderBrush}"
                             Margin="0,4,14,0"
                             VerticalAlignment="Top"/>
@@ -393,7 +502,7 @@
                                                        TextTrimming="CharacterEllipsis"
                                                        ToolTip="{Binding DisplayName}"/>
 
-                                            <!-- Status Badges (Fixed 18px Row for Fader Alignment) -->
+                                            <!-- Status Badges (Fixed 19px Row) -->
                                             <Grid Height="19" Margin="0,1,0,4">
                                                 <Border Visibility="{Binding CallBadgeVisibility}"
                                                         Background="#242ECC71"
@@ -413,18 +522,6 @@
                                                     <TextBlock Text="REDUP 25%" FontSize="8" FontWeight="Bold" Foreground="#F39C12"/>
                                                 </Border>
 
-                                                <Button Style="{StaticResource FlatRoundedButtonStyle}"
-                                                        Visibility="{Binding EndpointBadgeVisibility}"
-                                                        Click="OnOpenRoutingClick"
-                                                        Background="#1A0078D4"
-                                                        BorderThickness="0"
-                                                        Padding="6,1.5"
-                                                        HorizontalAlignment="Center"
-                                                        VerticalAlignment="Center"
-                                                        ToolTip="{Binding EndpointToolTip}">
-                                                    <TextBlock Text="{Binding ShortEndpointName}" FontSize="8" Foreground="#0078D4"/>
-                                                </Button>
-
                                                 <TextBlock Visibility="{Binding SafeHintVisibility}"
                                                            Text="100% Aman"
                                                            FontSize="8"
@@ -432,6 +529,59 @@
                                                            HorizontalAlignment="Center"
                                                            VerticalAlignment="Center"
                                                            ToolTip="Dilindungi Anti-Ducking (tidak akan diredupkan saat call WhatsApp)"/>
+                                            </Grid>
+
+                                            <!-- Per-App Custom Output Speaker Selector (Fixed 22px Row, matches macOS) -->
+                                            <Grid Height="22" Margin="0,0,0,6" ToolTip="{Binding OutputToolTip}">
+                                                <Button Style="{StaticResource FlatRoundedButtonStyle}"
+                                                        Visibility="{Binding OutputButtonVisibility}"
+                                                        Click="OnAppOutputClick"
+                                                        Background="{Binding OutputPillBackground}"
+                                                        BorderBrush="{Binding OutputPillBorder}"
+                                                        BorderThickness="1"
+                                                        Height="22"
+                                                        MaxWidth="90"
+                                                        Padding="6,0"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Path Data="{Binding OutputIconGeometry}"
+                                                              Fill="{Binding OutputPillForeground}"
+                                                              Width="9.5"
+                                                              Height="9.5"
+                                                              Stretch="Uniform"
+                                                              Margin="0,0,4,0"
+                                                              VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding OutputSelectorLabel}"
+                                                                   FontSize="8.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{Binding OutputPillForeground}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   MaxWidth="56"
+                                                                   VerticalAlignment="Center"/>
+                                                        <Path Data="M0,0 L3.5,3.5 L7,0"
+                                                              Stroke="{Binding OutputPillForeground}"
+                                                              StrokeThickness="1.3"
+                                                              Width="6.5"
+                                                              Height="4"
+                                                              Stretch="Uniform"
+                                                              Margin="3.5,1,0,0"
+                                                              VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Button>
+
+                                                <Border Visibility="{Binding SystemOutputLabelVisibility}"
+                                                        Background="{Binding PillBackground}"
+                                                        CornerRadius="9"
+                                                        Height="22"
+                                                        Padding="8,0"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="Ikuti Sistem"
+                                                               FontSize="8.5"
+                                                               Foreground="{Binding SubTextBrush}"
+                                                               VerticalAlignment="Center"/>
+                                                </Border>
                                             </Grid>
 
                                             <!-- Fader + VU Meter -->
@@ -526,7 +676,7 @@
                             BorderThickness="1"
                             Padding="8,3"
                             ToolTip="Buka Windows App Volume &amp; Device Preferences">
-                        <TextBlock Text="Output App"
+                        <TextBlock Text="Sound Settings"
                                    FontSize="9.5"
                                    Foreground="{Binding PrimaryTextBrush}"/>
                     </Button>

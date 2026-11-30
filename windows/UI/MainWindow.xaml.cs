@@ -2,9 +2,13 @@ using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Media;
 using WinMix.Core;
 using WinMix.Native;
+using WinShapes = System.Windows.Shapes;
 
 namespace WinMix.UI
 {
@@ -128,6 +132,178 @@ namespace WinMix.UI
             {
                 _engine.SetAppMute(app.SessionKey, !app.Muted);
             }
+        }
+
+        private void OnDeviceHeaderClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement el || el.DataContext is not DeviceStripVm dev)
+            {
+                return;
+            }
+
+            ContextMenu menu = CreateThemedContextMenu(el);
+
+            if (!dev.IsDefault)
+            {
+                AddMenuAction(menu, "★ Jadikan Output Sistem", false, () =>
+                    _engine.SetDefaultSystemEndpoint(dev.Id));
+
+                AddMenuAction(menu, "Kembalikan App di Device Ini ke Default", false, () =>
+                {
+                    foreach (var app in _vm.AppSessions)
+                    {
+                        if (!app.IsSystemSounds
+                            && string.Equals(app.CustomOutputEndpointId, dev.Id, StringComparison.OrdinalIgnoreCase))
+                        {
+                            app.MarkUserOutputEdit(null, _vm.DefaultOutputName);
+                            _engine.SetAppOutputEndpoint(app.SessionKey, null);
+                        }
+                    }
+                });
+
+                menu.Items.Add(CreateSeparator());
+            }
+
+            AddMenuHeader(menu, "Pilih Output Utama Windows");
+
+            foreach (var opt in _vm.AvailableOutputDevices)
+            {
+                string epId = opt.Id;
+                AddMenuAction(menu, opt.Name, opt.IsDefault, () =>
+                    _engine.SetDefaultSystemEndpoint(epId));
+            }
+
+            menu.Items.Add(CreateSeparator());
+            AddMenuAction(menu, "Buka Windows Sound Settings...", false, () =>
+                _engine.OpenWindowsSoundRouting());
+
+            menu.IsOpen = true;
+        }
+
+        private void OnAppOutputClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement el || el.DataContext is not AppStripVm app || app.IsSystemSounds)
+            {
+                return;
+            }
+
+            ContextMenu menu = CreateThemedContextMenu(el);
+
+            if (app.HasCustomOutput && !string.IsNullOrWhiteSpace(app.CustomOutputEndpointId))
+            {
+                string customEpId = app.CustomOutputEndpointId;
+                AddMenuAction(menu, "★ Jadikan Output Sistem", false, () =>
+                    _engine.SetDefaultSystemEndpoint(customEpId));
+                menu.Items.Add(CreateSeparator());
+            }
+
+            AddMenuAction(menu, $"Default ({_vm.DefaultOutputName})", !app.HasCustomOutput, () =>
+            {
+                app.MarkUserOutputEdit(null, _vm.DefaultOutputName);
+                _engine.SetAppOutputEndpoint(app.SessionKey, null);
+            });
+
+            if (_vm.AvailableOutputDevices.Count > 0)
+            {
+                menu.Items.Add(CreateSeparator());
+                foreach (var opt in _vm.AvailableOutputDevices)
+                {
+                    string epId = opt.Id;
+                    string epName = opt.Name;
+                    string label = opt.IsDefault ? $"{epName} (Sistem)" : epName;
+                    bool isSelected = app.HasCustomOutput
+                        && string.Equals(app.CustomOutputEndpointId, epId, StringComparison.OrdinalIgnoreCase);
+
+                    AddMenuAction(menu, label, isSelected, () =>
+                    {
+                        app.MarkUserOutputEdit(epId, epName);
+                        _engine.SetAppOutputEndpoint(app.SessionKey, epId);
+                    });
+                }
+            }
+
+            menu.Items.Add(CreateSeparator());
+            AddMenuAction(menu, "Buka Windows Sound Settings...", false, () =>
+                _engine.OpenWindowsSoundRouting());
+
+            menu.IsOpen = true;
+        }
+
+        private ContextMenu CreateThemedContextMenu(FrameworkElement target)
+        {
+            var menu = new ContextMenu
+            {
+                PlacementTarget = target,
+                Placement = PlacementMode.Bottom,
+                Background = _vm.IsClassicTheme ? ThemePalette.ClassicCardBg : ThemePalette.Win11CardBg,
+                BorderBrush = _vm.IsClassicTheme ? ThemePalette.ClassicBorder : ThemePalette.Win11Border,
+                Foreground = _vm.IsClassicTheme ? ThemePalette.ClassicText : ThemePalette.Win11Text
+            };
+
+            if (TryFindResource("ThemedContextMenuStyle") is Style menuStyle)
+            {
+                menu.Style = menuStyle;
+            }
+            return menu;
+        }
+
+        private void AddMenuHeader(ContextMenu menu, string text)
+        {
+            var item = new MenuItem
+            {
+                Header = text,
+                IsEnabled = false,
+                Foreground = _vm.SubTextBrush
+            };
+            if (TryFindResource("ThemedMenuItemStyle") is Style itemStyle)
+            {
+                item.Style = itemStyle;
+            }
+            menu.Items.Add(item);
+        }
+
+        private void AddMenuAction(ContextMenu menu, string text, bool isChecked, Action onClick)
+        {
+            var item = new MenuItem
+            {
+                Header = text,
+                Foreground = _vm.PrimaryTextBrush
+            };
+            if (isChecked)
+            {
+                item.Icon = new WinShapes.Path
+                {
+                    Data = Geometry.Parse("M2,6.5 L5,9.5 L10.5,3"),
+                    Stroke = ThemePalette.Win11Blue,
+                    StrokeThickness = 1.8,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    StrokeLineJoin = PenLineJoin.Round,
+                    Width = 11,
+                    Height = 11,
+                    Stretch = Stretch.Uniform
+                };
+                item.FontWeight = FontWeights.SemiBold;
+            }
+            if (TryFindResource("ThemedMenuItemStyle") is Style itemStyle)
+            {
+                item.Style = itemStyle;
+            }
+            item.Click += (_, _) => onClick();
+            menu.Items.Add(item);
+        }
+
+        private Separator CreateSeparator()
+        {
+            var sep = new Separator
+            {
+                Background = _vm.ButtonBorderBrush
+            };
+            if (TryFindResource("ThemedSeparatorStyle") is Style sepStyle)
+            {
+                sep.Style = sepStyle;
+            }
+            return sep;
         }
     }
 }

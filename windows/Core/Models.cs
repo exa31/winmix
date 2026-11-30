@@ -21,6 +21,7 @@ namespace WinMix.Core
         public string ExePath { get; init; } = string.Empty;
         public string EndpointId { get; init; } = string.Empty;
         public string EndpointName { get; init; } = string.Empty;
+        public string? CustomOutputEndpointId { get; init; }
         public float UserGain { get; init; } = 1.0f;
         public float EffectiveGain { get; init; } = 1.0f;
         public bool Muted { get; init; }
@@ -78,21 +79,34 @@ namespace WinMix.Core
 
             foreach (var session in sessions)
             {
-                if (!string.IsNullOrEmpty(session.EndpointId) && !seen.Contains(session.EndpointId))
-                {
-                    foreach (var ep in all)
-                    {
-                        if (string.Equals(ep.Id, session.EndpointId, StringComparison.OrdinalIgnoreCase))
-                        {
-                            result.Add(ep);
-                            seen.Add(ep.Id);
-                            break;
-                        }
-                    }
-                }
+                TryAddEndpointById(all, session.EndpointId, seen, result);
+                TryAddEndpointById(all, session.CustomOutputEndpointId, seen, result);
             }
 
             return result;
+        }
+
+        private static void TryAddEndpointById(
+            IReadOnlyList<AudioEndpointInfo> all,
+            string? endpointId,
+            HashSet<string> seen,
+            List<AudioEndpointInfo> result)
+        {
+            if (string.IsNullOrEmpty(endpointId) || !seen.Add(endpointId))
+            {
+                return;
+            }
+
+            foreach (var ep in all)
+            {
+                if (string.Equals(ep.Id, endpointId, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Add(ep);
+                    return;
+                }
+            }
+
+            seen.Remove(endpointId);
         }
     }
 }

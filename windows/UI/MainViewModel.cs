@@ -64,6 +64,13 @@ namespace WinMix.UI
         }
     }
 
+    public sealed class OutputDeviceOptionVm
+    {
+        public string Id { get; init; } = string.Empty;
+        public string Name { get; init; } = string.Empty;
+        public bool IsDefault { get; init; }
+    }
+
     public abstract class ObservableObject : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -119,6 +126,9 @@ namespace WinMix.UI
                     Raise(nameof(RoleLabel));
                     Raise(nameof(RoleForeground));
                     Raise(nameof(RoleBackground));
+                    Raise(nameof(SwitchPillLabel));
+                    Raise(nameof(SwitchPillBackground));
+                    Raise(nameof(SwitchPillForeground));
                     Raise(nameof(CardBorder));
                     Raise(nameof(DeviceIconBrush));
                     Raise(nameof(ToolTipText));
@@ -173,9 +183,10 @@ namespace WinMix.UI
 
         public string VolumePercentText => $"{(int)Math.Round(MasterGain * 100.0)}";
         public string RoleLabel => IsDefault ? "Sistem" : "Eksternal";
+        public string SwitchPillLabel => IsDefault ? "Utama" : "Ganti";
         public string ToolTipText => IsDefault
-            ? $"{Name}\nMaster Sistem • Sinkron dengan tombol volume keyboard"
-            : $"{Name}\nMaster Eksternal • Independen";
+            ? $"{Name}\nMaster Sistem • Sinkron dengan tombol volume keyboard\nKlik bagian atas untuk mengganti speaker utama Windows"
+            : $"{Name}\nMaster Eksternal • Independen\nKlik bagian atas untuk jadikan speaker utama atau kelola";
         public string MuteToolTip => IsMuted ? $"Unmute {Name}" : $"Mute {Name}";
 
         public Brush CardBackground => IsClassic ? ThemePalette.ClassicCardBg : ThemePalette.Win11CardBg;
@@ -184,6 +195,7 @@ namespace WinMix.UI
             : (IsDefault ? ThemePalette.Win11BlueBorder : ThemePalette.Win11Border);
         public CornerRadius CardCornerRadius => new(IsClassic ? 2 : 8);
         public Brush PrimaryTextBrush => IsClassic ? ThemePalette.ClassicText : ThemePalette.Win11Text;
+        public Brush SubTextBrush => IsClassic ? ThemePalette.ClassicSubText : ThemePalette.Win11SubText;
         public Brush PillBackground => IsClassic ? ThemePalette.ClassicPillBg : ThemePalette.Win11PillBg;
         public Brush PercentTextBrush => IsMuted ? ThemePalette.MutedGrey : PrimaryTextBrush;
 
@@ -192,22 +204,23 @@ namespace WinMix.UI
             : ThemePalette.OrangeAccent;
 
         public Brush RoleBackground => IsDefault ? ThemePalette.Win11BlueSoft : ThemePalette.OrangeSoftBg;
+        public Brush SwitchPillBackground => IsDefault && !IsClassic ? ThemePalette.Win11BlueSoft : PillBackground;
+        public Brush SwitchPillForeground => IsDefault && !IsClassic ? ThemePalette.Win11Blue : PrimaryTextBrush;
 
         public Brush DeviceIconBrush => IsMuted
             ? ThemePalette.MutedGrey
             : (IsClassic ? ThemePalette.ClassicText : (IsDefault ? ThemePalette.Win11Blue : ThemePalette.OrangeAccent));
 
-        public Geometry DeviceIconGeometry
+        public Geometry DeviceIconGeometry => IconForDeviceName(Name);
+
+        internal static Geometry IconForDeviceName(string deviceName)
         {
-            get
-            {
-                string low = Name.ToLowerInvariant();
-                if (low.Contains("headphone") || low.Contains("headset") || low.Contains("airpod") || low.Contains("buds"))
-                    return ThemePalette.HeadphonesGeometry;
-                if (low.Contains("hdmi") || low.Contains("display") || low.Contains("monitor") || low.Contains("tv"))
-                    return ThemePalette.MonitorGeometry;
-                return ThemePalette.SpeakerOnGeometry;
-            }
+            string low = deviceName.ToLowerInvariant();
+            if (low.Contains("headphone") || low.Contains("headset") || low.Contains("airpod") || low.Contains("buds") || low.Contains("ear"))
+                return ThemePalette.HeadphonesGeometry;
+            if (low.Contains("hdmi") || low.Contains("display") || low.Contains("monitor") || low.Contains("tv"))
+                return ThemePalette.MonitorGeometry;
+            return ThemePalette.SpeakerOnGeometry;
         }
 
         public Geometry MuteGlyphGeometry => IsMuted ? ThemePalette.SpeakerMutedGeometry : ThemePalette.SpeakerOnGeometry;
@@ -248,9 +261,12 @@ namespace WinMix.UI
             Raise(nameof(CardBorder));
             Raise(nameof(CardCornerRadius));
             Raise(nameof(PrimaryTextBrush));
+            Raise(nameof(SubTextBrush));
             Raise(nameof(PillBackground));
             Raise(nameof(PercentTextBrush));
             Raise(nameof(RoleForeground));
+            Raise(nameof(SwitchPillBackground));
+            Raise(nameof(SwitchPillForeground));
             Raise(nameof(DeviceIconBrush));
             Raise(nameof(MuteGlyphBrush));
         }
@@ -260,7 +276,11 @@ namespace WinMix.UI
     {
         private string _displayName = string.Empty;
         private string _exePath = string.Empty;
+        private string _endpointId = string.Empty;
         private string _endpointName = string.Empty;
+        private string? _customOutputEndpointId;
+        private string? _resolvedCustomOutputName;
+        private string _defaultOutputName = "Speakers";
         private double _userGain = 1.0;
         private double _effectiveGain = 1.0;
         private bool _muted;
@@ -270,13 +290,16 @@ namespace WinMix.UI
         private bool _isDucked;
         private bool _isSystemSounds;
         private bool _antiDuckingEnabled = true;
-        private bool _multipleEndpoints;
         private bool _isClassic;
         private ImageSource? _appIcon;
         private DateTime _lastUserEditUtc = DateTime.MinValue;
+        private DateTime _lastOutputEditUtc = DateTime.MinValue;
 
         public string GroupId { get; }
         public string SessionKey { get; }
+        public string EndpointId => _endpointId;
+        public string? CustomOutputEndpointId => _customOutputEndpointId;
+        public bool HasCustomOutput => !IsSystemSounds && !string.IsNullOrWhiteSpace(_customOutputEndpointId);
 
         public string DisplayName
         {
@@ -381,6 +404,7 @@ namespace WinMix.UI
                 {
                     Raise(nameof(MonogramText));
                     Raise(nameof(MonogramBackground));
+                    RaiseOutputProperties();
                 }
             }
         }
@@ -416,20 +440,64 @@ namespace WinMix.UI
 
         public Visibility CallBadgeVisibility => IsCallApp ? Visibility.Visible : Visibility.Collapsed;
         public Visibility DuckedBadgeVisibility => (!IsCallApp && IsDucked) ? Visibility.Visible : Visibility.Collapsed;
-        public Visibility EndpointBadgeVisibility => (!IsCallApp && !IsDucked && _multipleEndpoints) ? Visibility.Visible : Visibility.Collapsed;
-        public Visibility SafeHintVisibility => (!IsCallApp && !IsDucked && !_multipleEndpoints && _antiDuckingEnabled) ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility SafeHintVisibility => (!IsCallApp && !IsDucked && _antiDuckingEnabled) ? Visibility.Visible : Visibility.Collapsed;
 
-        public string ShortEndpointName
+        public Visibility OutputButtonVisibility => !IsSystemSounds ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility SystemOutputLabelVisibility => IsSystemSounds ? Visibility.Visible : Visibility.Collapsed;
+
+        public string OutputSelectorLabel
         {
             get
             {
-                int paren = _endpointName.IndexOf('(');
-                string first = (paren > 0 ? _endpointName.Substring(0, paren) : _endpointName).Trim();
-                return first.Length > 12 ? first.Substring(0, 11) + "…" : first;
+                if (IsSystemSounds) return "Ikuti Sistem";
+                if (HasCustomOutput) return ShortenDeviceName(_resolvedCustomOutputName ?? _endpointName);
+                return "Default";
             }
         }
 
-        public string EndpointToolTip => $"Output: {_endpointName}\nKlik untuk atur routing app di Windows Sound Settings";
+        public Geometry OutputIconGeometry => HasCustomOutput
+            ? DeviceStripVm.IconForDeviceName(_resolvedCustomOutputName ?? _endpointName)
+            : ThemePalette.SpeakerOnGeometry;
+
+        public Brush OutputPillBackground => HasCustomOutput && !IsSystemSounds
+            ? (IsClassic ? ThemePalette.ClassicPillBg : ThemePalette.Win11BlueSoft)
+            : PillBackground;
+
+        public Brush OutputPillForeground => IsSystemSounds
+            ? SubTextBrush
+            : (HasCustomOutput
+                ? (IsClassic ? ThemePalette.ClassicText : ThemePalette.Win11Blue)
+                : PrimaryTextBrush);
+
+        public Brush OutputPillBorder => HasCustomOutput && !IsSystemSounds && !IsClassic
+            ? ThemePalette.Win11BlueBorder
+            : Brushes.Transparent;
+
+        public string OutputToolTip
+        {
+            get
+            {
+                if (IsSystemSounds)
+                {
+                    return $"System Sounds selalu mengikuti speaker utama ({_defaultOutputName})";
+                }
+                if (HasCustomOutput)
+                {
+                    string devName = _resolvedCustomOutputName ?? _endpointName;
+                    return $"Output Custom: {devName}\nKlik untuk ganti speaker khusus {DisplayName}";
+                }
+                return $"Output: Default ({_defaultOutputName})\nKlik untuk pilih speaker khusus untuk {DisplayName}";
+            }
+        }
+
+        private static string ShortenDeviceName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return "Device";
+            int paren = name.IndexOf('(');
+            string first = (paren > 0 ? name.Substring(0, paren) : name).Trim();
+            if (string.IsNullOrEmpty(first)) first = name.Trim();
+            return first.Length > 10 ? first.Substring(0, 9) + "…" : first;
+        }
 
         public string VolumePercentText
         {
@@ -463,14 +531,18 @@ namespace WinMix.UI
         public Brush MuteGlyphBrush => Muted ? ThemePalette.RedAccent : PrimaryTextBrush;
         public Brush MuteButtonBg => Muted ? ThemePalette.RedSoftBg : Brushes.Transparent;
 
-        public AppStripVm(AudioSessionInfo info, bool antiDuckingEnabled, bool multipleEndpoints, bool isClassic)
+        public AppStripVm(
+            AudioSessionInfo info,
+            IReadOnlyDictionary<string, string> endpointNamesById,
+            string defaultOutputName,
+            bool antiDuckingEnabled,
+            bool isClassic)
         {
             SessionKey = info.Key;
             GroupId = $"{info.EndpointId}::{info.Key}";
             _antiDuckingEnabled = antiDuckingEnabled;
-            _multipleEndpoints = multipleEndpoints;
             _isClassic = isClassic;
-            ApplySnapshot(info, antiDuckingEnabled, multipleEndpoints);
+            ApplySnapshot(info, endpointNamesById, defaultOutputName, antiDuckingEnabled);
         }
 
         public void MarkUserGainEdit(double gain)
@@ -479,20 +551,59 @@ namespace WinMix.UI
             UserGain = Math.Clamp(gain, 0.0, 1.0);
         }
 
-        public void ApplySnapshot(AudioSessionInfo info, bool antiDuckingEnabled, bool multipleEndpoints)
+        public void MarkUserOutputEdit(string? customEndpointId, string endpointDisplayName)
+        {
+            _lastOutputEditUtc = DateTime.UtcNow;
+            _customOutputEndpointId = string.IsNullOrWhiteSpace(customEndpointId) ? null : customEndpointId.Trim();
+            _resolvedCustomOutputName = _customOutputEndpointId != null ? endpointDisplayName : null;
+            RaiseOutputProperties();
+        }
+
+        public void ApplySnapshot(
+            AudioSessionInfo info,
+            IReadOnlyDictionary<string, string> endpointNamesById,
+            string defaultOutputName,
+            bool antiDuckingEnabled)
         {
             DisplayName = info.DisplayName;
+            _endpointId = info.EndpointId;
             if (!string.Equals(_exePath, info.ExePath, StringComparison.OrdinalIgnoreCase))
             {
                 _exePath = info.ExePath;
                 AppIcon = ProcessMetadata.GetAppIcon(_exePath);
             }
 
+            bool outputMetaChanged = false;
             if (!string.Equals(_endpointName, info.EndpointName, StringComparison.Ordinal))
             {
                 _endpointName = info.EndpointName;
-                Raise(nameof(ShortEndpointName));
-                Raise(nameof(EndpointToolTip));
+                outputMetaChanged = true;
+            }
+            if (!string.Equals(_defaultOutputName, defaultOutputName, StringComparison.Ordinal))
+            {
+                _defaultOutputName = defaultOutputName;
+                outputMetaChanged = true;
+            }
+
+            if ((DateTime.UtcNow - _lastOutputEditUtc).TotalMilliseconds > 600)
+            {
+                string? nextCustom = string.IsNullOrWhiteSpace(info.CustomOutputEndpointId) ? null : info.CustomOutputEndpointId;
+                string? nextCustomName = nextCustom != null && endpointNamesById.TryGetValue(nextCustom, out string? n)
+                    ? n
+                    : null;
+
+                if (!string.Equals(_customOutputEndpointId, nextCustom, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(_resolvedCustomOutputName, nextCustomName, StringComparison.Ordinal))
+                {
+                    _customOutputEndpointId = nextCustom;
+                    _resolvedCustomOutputName = nextCustomName;
+                    outputMetaChanged = true;
+                }
+            }
+
+            if (outputMetaChanged)
+            {
+                RaiseOutputProperties();
             }
 
             if ((DateTime.UtcNow - _lastUserEditUtc).TotalMilliseconds > 400)
@@ -507,12 +618,24 @@ namespace WinMix.UI
             IsDucked = info.IsDucked;
             IsSystemSounds = info.IsSystemSounds;
 
-            if (_antiDuckingEnabled != antiDuckingEnabled || _multipleEndpoints != multipleEndpoints)
+            if (_antiDuckingEnabled != antiDuckingEnabled)
             {
                 _antiDuckingEnabled = antiDuckingEnabled;
-                _multipleEndpoints = multipleEndpoints;
                 RaiseStatusProperties();
             }
+        }
+
+        private void RaiseOutputProperties()
+        {
+            Raise(nameof(HasCustomOutput));
+            Raise(nameof(OutputButtonVisibility));
+            Raise(nameof(SystemOutputLabelVisibility));
+            Raise(nameof(OutputSelectorLabel));
+            Raise(nameof(OutputIconGeometry));
+            Raise(nameof(OutputPillBackground));
+            Raise(nameof(OutputPillForeground));
+            Raise(nameof(OutputPillBorder));
+            Raise(nameof(OutputToolTip));
         }
 
         private void RaiseStatusProperties()
@@ -521,7 +644,6 @@ namespace WinMix.UI
             Raise(nameof(MonogramBackground));
             Raise(nameof(CallBadgeVisibility));
             Raise(nameof(DuckedBadgeVisibility));
-            Raise(nameof(EndpointBadgeVisibility));
             Raise(nameof(SafeHintVisibility));
             Raise(nameof(PercentTextBrush));
             Raise(nameof(VolumePercentText));
@@ -535,6 +657,9 @@ namespace WinMix.UI
             Raise(nameof(PrimaryTextBrush));
             Raise(nameof(SubTextBrush));
             Raise(nameof(PillBackground));
+            Raise(nameof(OutputPillBackground));
+            Raise(nameof(OutputPillForeground));
+            Raise(nameof(OutputPillBorder));
             Raise(nameof(PercentTextBrush));
             Raise(nameof(MuteGlyphBrush));
         }
@@ -556,9 +681,13 @@ namespace WinMix.UI
         private string? _activeCallApp;
         private uint? _windowsDuckingPref;
         private string? _errorMessage;
+        private string _defaultOutputName = "Speakers";
+        private List<OutputDeviceOptionVm> _availableOutputDevices = new();
 
         public ObservableCollection<DeviceStripVm> MasterDevices { get; } = new();
         public ObservableCollection<AppStripVm> AppSessions { get; } = new();
+        public IReadOnlyList<OutputDeviceOptionVm> AvailableOutputDevices => _availableOutputDevices;
+        public string DefaultOutputName { get => _defaultOutputName; private set => SetField(ref _defaultOutputName, value); }
 
         public bool IsClassicTheme
         {
@@ -729,9 +858,31 @@ namespace WinMix.UI
             WindowsDuckingPref = snap.WindowsDuckingPref;
             ErrorMessage = snap.ErrorMessage;
 
+            var options = new List<OutputDeviceOptionVm>(snap.Endpoints.Count);
+            var endpointNamesById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string defName = snap.Endpoints.Count > 0 ? snap.Endpoints[0].Name : "Speakers";
+
+            foreach (var ep in snap.Endpoints)
+            {
+                endpointNamesById[ep.Id] = ep.Name;
+                if (ep.IsDefault)
+                {
+                    defName = ep.Name;
+                }
+                options.Add(new OutputDeviceOptionVm
+                {
+                    Id = ep.Id,
+                    Name = ep.Name,
+                    IsDefault = ep.IsDefault
+                });
+            }
+
+            _availableOutputDevices = options;
+            DefaultOutputName = defName;
+
             var inUse = EndpointSelector.SelectInUseEndpoints(snap.Endpoints, snap.Sessions);
             ReconcileEndpoints(inUse);
-            ReconcileSessions(snap.Sessions, inUse.Count > 1);
+            ReconcileSessions(snap.Sessions, endpointNamesById, defName);
         }
 
         private void ReconcileEndpoints(IReadOnlyList<AudioEndpointInfo> incoming)
@@ -779,7 +930,10 @@ namespace WinMix.UI
             }
         }
 
-        private void ReconcileSessions(IReadOnlyList<AudioSessionInfo> incoming, bool multipleEndpoints)
+        private void ReconcileSessions(
+            IReadOnlyList<AudioSessionInfo> incoming,
+            IReadOnlyDictionary<string, string> endpointNamesById,
+            string defaultOutputName)
         {
             bool structuralChange = AppSessions.Count != incoming.Count;
             if (!structuralChange)
@@ -807,12 +961,12 @@ namespace WinMix.UI
                     if (existing.TryGetValue(gId, out var reused))
                     {
                         reused.IsClassic = IsClassicTheme;
-                        reused.ApplySnapshot(info, AntiDuckingEnabled, multipleEndpoints);
+                        reused.ApplySnapshot(info, endpointNamesById, defaultOutputName, AntiDuckingEnabled);
                         AppSessions.Add(reused);
                     }
                     else
                     {
-                        AppSessions.Add(new AppStripVm(info, AntiDuckingEnabled, multipleEndpoints, IsClassicTheme));
+                        AppSessions.Add(new AppStripVm(info, endpointNamesById, defaultOutputName, AntiDuckingEnabled, IsClassicTheme));
                     }
                 }
                 Raise(nameof(EmptyStateVisibility));
@@ -822,7 +976,7 @@ namespace WinMix.UI
             {
                 for (int i = 0; i < incoming.Count; i++)
                 {
-                    AppSessions[i].ApplySnapshot(incoming[i], AntiDuckingEnabled, multipleEndpoints);
+                    AppSessions[i].ApplySnapshot(incoming[i], endpointNamesById, defaultOutputName, AntiDuckingEnabled);
                 }
             }
         }

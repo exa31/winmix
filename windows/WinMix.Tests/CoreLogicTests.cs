@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using WinMix.Core;
+using WinMix.Native;
 using Xunit;
 
 namespace WinMix.Tests
@@ -126,6 +127,9 @@ namespace WinMix.Tests
                 };
                 cfg.SetAppGain("whatsapp", 0.9f);
                 cfg.SetAppMute("spotify", true);
+                cfg.SetAppOutput("spotify", "{0.0.0.00000000}.{ext-id}");
+                cfg.SetAppOutput("chrome", "{0.0.0.00000000}.{temp-id}");
+                cfg.SetAppOutput("chrome", null);
                 cfg.SaveTo(path);
 
                 var loaded = WinMixConfig.LoadFrom(path);
@@ -133,12 +137,30 @@ namespace WinMix.Tests
                 Assert.True(loaded.IsClassicTheme);
                 Assert.Equal(0.9f, loaded.GetAppGain("whatsapp") ?? -1.0f, precision: 3);
                 Assert.True(loaded.GetAppMute("spotify") == true);
+                Assert.Equal("{0.0.0.00000000}.{ext-id}", loaded.GetAppOutput("spotify"));
+                Assert.Null(loaded.GetAppOutput("chrome"));
                 Assert.Equal((uint?)1u, loaded.OriginalWindowsDuckingPref);
             }
             finally
             {
                 if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
             }
+        }
+
+        [Fact]
+        public void CleanOrphanedOutputsRemovesDisconnectedDevicesAndKeepsActive()
+        {
+            var cfg = new WinMixConfig();
+            cfg.SetAppOutput("spotify", "ep_headset");
+            cfg.SetAppOutput("whatsapp", "ep_bt_gone");
+
+            var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ep_speaker", "ep_headset" };
+            bool changed = cfg.CleanOrphanedOutputs(active);
+
+            Assert.True(changed);
+            Assert.Equal("ep_headset", cfg.GetAppOutput("spotify"));
+            Assert.Null(cfg.GetAppOutput("whatsapp"));
+            Assert.False(cfg.CleanOrphanedOutputs(active));
         }
 
         [Fact]
@@ -153,13 +175,26 @@ namespace WinMix.Tests
             var sessions = new List<AudioSessionInfo>
             {
                 new() { Key = "spotify", EndpointId = "ep_int" },
-                new() { Key = "whatsapp", EndpointId = "ep_ext" }
+                new() { Key = "whatsapp", EndpointId = "ep_ext" },
+                new() { Key = "vlc", EndpointId = "ep_int", CustomOutputEndpointId = "ep_hdmi" }
             };
 
             var selected = EndpointSelector.SelectInUseEndpoints(all, sessions);
-            Assert.Equal(2, selected.Count);
+            Assert.Equal(3, selected.Count);
             Assert.Equal("ep_int", selected[0].Id);
             Assert.Equal("ep_ext", selected[1].Id);
+            Assert.Equal("ep_hdmi", selected[2].Id);
+        }
+
+        [Fact]
+        public void AudioRouterPacksAndUnpacksRenderDeviceIdCleanly()
+        {
+            const string endpointId = "{0.0.0.00000000}.{11111111-2222-3333-4444-555555555555}";
+            string packed = AudioRouter.PackRenderDeviceId(endpointId);
+
+            Assert.StartsWith(@"\\?\SWD#MMDEVAPI#", packed, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(endpointId, AudioRouter.UnpackRenderDeviceId(packed));
+            Assert.Null(AudioRouter.UnpackRenderDeviceId("   "));
         }
     }
 }

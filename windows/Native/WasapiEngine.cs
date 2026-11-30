@@ -72,6 +72,25 @@ namespace WinMix.Native
                 st.MarkConfigDirty();
             });
 
+        public void SetAppOutputEndpoint(string sessionKey, string? endpointId)
+            => _commands.Enqueue(st =>
+            {
+                string? normalized = string.IsNullOrWhiteSpace(endpointId) ? null : endpointId.Trim();
+                _config.SetAppOutput(sessionKey, normalized);
+                st.PendingAppOutputKeys.Add(sessionKey);
+                st.MarkConfigDirty();
+                RemoveLastSeenOtherEndpoints(st.LastSeenGroups, sessionKey, normalized ?? st.LastDefaultEndpointId);
+            });
+
+        public void SetDefaultSystemEndpoint(string endpointId)
+            => _commands.Enqueue(_ =>
+            {
+                if (!string.IsNullOrWhiteSpace(endpointId))
+                {
+                    AudioRouter.SetSystemDefaultEndpoint(endpointId);
+                }
+            });
+
         public void SetAntiDucking(bool enabled)
             => _commands.Enqueue(st =>
             {
@@ -167,6 +186,15 @@ namespace WinMix.Native
                         }
 
                         var rawEndpoints = EnumerateActiveRenderEndpoints(enumerator, defaultEpId);
+                        state.LastDefaultEndpointId = defaultEpId;
+
+                        var validEndpointIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var (id, _) in rawEndpoints) validEndpointIds.Add(id);
+                        if (validEndpointIds.Count > 0 && _config.CleanOrphanedOutputs(validEndpointIds))
+                        {
+                            state.MarkConfigDirty();
+                        }
+
                         ApplyPendingEndpointControls(rawEndpoints, state);
 
                         var endpointsOut = new List<AudioEndpointInfo>(rawEndpoints.Count);
@@ -220,10 +248,15 @@ namespace WinMix.Native
                         }
 
                         var activePids = new HashSet<uint>(capturingPids);
+                        var activeEndpointsByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                         foreach (RuntimeGroup grp in groups.Values)
                         {
-                            activePids.Add(grp.Pid);
-                            if (grp.IsCallApp && (grp.IsActiveNow || capturingPids.Contains(grp.Pid)))
+                            foreach (uint p in grp.Pids) activePids.Add(p);
+                            if (grp.IsActiveNow && !grp.IsSystemSounds && !activeEndpointsByKey.ContainsKey(grp.Key))
+                            {
+                                activeEndpointsByKey[grp.Key] = grp.EndpointId;
+                            }
+                            if (grp.IsCallApp && (grp.IsActiveNow || capturingPids.Overlaps(grp.Pids)))
                             {
                                 if (!callNames.Contains(grp.DisplayName))
                                 {
@@ -232,7 +265,9 @@ namespace WinMix.Native
                             }
                         }
 
-                        PruneStaleProcessCache(state.ProcessCache, activePids);
+                        PruneDeadPidKeys(state.ProcessCache, activePids);
+                        PruneDeadPidKeys(state.AppliedPidRoutes, activePids);
+                        PruneDeadPidKeys(state.OsObservedPidRoutes, activePids);
 
                         int osCommCount = Volatile.Read(ref state.DuckNotificationCounter.ActiveCommSessions);
                         bool isCallActive = state.Ducking.IsTestingDucking
@@ -271,6 +306,17 @@ namespace WinMix.Native
                         {
                             try
                             {
+                                bool supersededByActive = !grp.IsActiveNow
+                                    && !grp.IsSystemSounds
+                                    && activeEndpointsByKey.TryGetValue(grp.Key, out string? activeEp)
+                                    && !string.Equals(activeEp, grp.EndpointId, StringComparison.OrdinalIgnoreCase);
+
+                                if (supersededByActive)
+                                {
+                                    state.LastSeenGroups.Remove(grp.GroupId);
+                                    continue;
+                                }
+
                                 bool visible = grp.IsActiveNow
                                     || grp.IsSystemSounds
                                     || state.LastSeenGroups.ContainsKey(grp.GroupId);
@@ -279,6 +325,8 @@ namespace WinMix.Native
                                 {
                                     continue;
                                 }
+
+                                string? customOutputId = ApplyAndResolveAppOutput(grp, _config, validEndpointIds, state);
 
                                 float userGain = _config.GetAppGain(grp.Key) ?? AdoptInitialGain(grp.Key, grp.ObservedVol);
                                 bool userMute = _config.GetAppMute(grp.Key) ?? AdoptInitialMute(grp.Key, grp.ObservedMute);
@@ -371,6 +419,7 @@ namespace WinMix.Native
                                     ExePath = grp.ExePath,
                                     EndpointId = grp.EndpointId,
                                     EndpointName = grp.EndpointName,
+                                    CustomOutputEndpointId = customOutputId,
                                     UserGain = syncedGain,
                                     EffectiveGain = finalEff,
                                     Muted = syncedMute,
@@ -820,6 +869,7 @@ namespace WinMix.Native
                         }
 
                         grp.IsActiveNow |= isActiveNow;
+                        if (pid != 0) grp.Pids.Add(pid);
                         if (isCapturing) grp.IsCallApp = true;
                         if (peak > grp.MaxPeak) grp.MaxPeak = peak;
 
@@ -883,17 +933,103 @@ namespace WinMix.Native
             return null;
         }
 
-        private static void PruneStaleProcessCache(
-            Dictionary<uint, (string ExePath, string? FileDesc)> cache,
-            HashSet<uint> activePids)
+        private static void PruneDeadPidKeys<T>(Dictionary<uint, T> map, HashSet<uint> activePids)
         {
-            if (cache.Count <= activePids.Count) return;
-            var toRemove = new List<uint>();
-            foreach (uint pid in cache.Keys)
+            if (map.Count == 0) return;
+            List<uint>? toRemove = null;
+            foreach (uint pid in map.Keys)
             {
-                if (!activePids.Contains(pid)) toRemove.Add(pid);
+                if (!activePids.Contains(pid))
+                {
+                    toRemove ??= new List<uint>();
+                    toRemove.Add(pid);
+                }
             }
-            foreach (uint pid in toRemove) cache.Remove(pid);
+            if (toRemove == null) return;
+            foreach (uint pid in toRemove) map.Remove(pid);
+        }
+
+        private static void RemoveLastSeenOtherEndpoints(
+            Dictionary<string, DateTime> lastSeenGroups,
+            string sessionKey,
+            string? keepEndpointId)
+        {
+            string suffix = $"::{sessionKey}";
+            List<string>? toRemove = null;
+            foreach (string groupId in lastSeenGroups.Keys)
+            {
+                if (!groupId.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.IsNullOrEmpty(keepEndpointId)
+                    && groupId.Equals($"{keepEndpointId}{suffix}", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                toRemove ??= new List<string>();
+                toRemove.Add(groupId);
+            }
+            if (toRemove == null) return;
+            foreach (string id in toRemove) lastSeenGroups.Remove(id);
+        }
+
+        private static string? ApplyAndResolveAppOutput(
+            RuntimeGroup grp,
+            WinMixConfig config,
+            HashSet<string> validEndpointIds,
+            EngineRuntimeState state)
+        {
+            if (grp.IsSystemSounds || grp.Pids.Count == 0)
+            {
+                return null;
+            }
+
+            string? configured = config.GetAppOutput(grp.Key);
+            if (configured != null && !validEndpointIds.Contains(configured))
+            {
+                configured = null;
+            }
+
+            bool forceApply = state.PendingAppOutputKeys.Contains(grp.Key);
+
+            foreach (uint pid in grp.Pids)
+            {
+                if (forceApply)
+                {
+                    _ = AudioRouter.SetApplicationEndpoint(pid, configured);
+                    state.AppliedPidRoutes[pid] = configured;
+                    state.OsObservedPidRoutes[pid] = configured;
+                }
+                else if (configured != null
+                    && (!state.AppliedPidRoutes.TryGetValue(pid, out string? prev)
+                        || !string.Equals(prev, configured, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _ = AudioRouter.SetApplicationEndpoint(pid, configured);
+                    state.AppliedPidRoutes[pid] = configured;
+                    state.OsObservedPidRoutes[pid] = configured;
+                }
+                else if (configured == null && !state.OsObservedPidRoutes.ContainsKey(pid))
+                {
+                    string? osRoute = AudioRouter.GetApplicationEndpoint(pid);
+                    if (!string.IsNullOrEmpty(osRoute) && !validEndpointIds.Contains(osRoute))
+                    {
+                        osRoute = null;
+                    }
+                    state.OsObservedPidRoutes[pid] = osRoute;
+                }
+            }
+
+            if (configured != null)
+            {
+                return configured;
+            }
+
+            foreach (uint pid in grp.Pids)
+            {
+                if (state.OsObservedPidRoutes.TryGetValue(pid, out string? obs) && !string.IsNullOrWhiteSpace(obs))
+                {
+                    return obs;
+                }
+            }
+            return null;
         }
 
         private static void RemoveExpiredHysteresis(Dictionary<string, DateTime> map, DateTime utcNow)
@@ -991,12 +1127,16 @@ namespace WinMix.Native
             public Dictionary<string, bool> PendingEndpointMutes { get; } = new(StringComparer.OrdinalIgnoreCase);
             public HashSet<string> PendingAppVolumeKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
             public HashSet<string> PendingAppMuteKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
+            public HashSet<string> PendingAppOutputKeys { get; } = new(StringComparer.OrdinalIgnoreCase);
+            public string LastDefaultEndpointId { get; set; } = string.Empty;
             public Dictionary<string, DateTime> LastSeenGroups { get; } = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, (float Level, float Peak)> SmoothEndpointLevels { get; } = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, (float Level, float Peak)> SmoothAppLevels { get; } = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, float> LastAppliedInstanceVols { get; } = new(StringComparer.OrdinalIgnoreCase);
             public HashSet<string> OptedOutInstances { get; } = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<uint, (string ExePath, string? FileDesc)> ProcessCache { get; } = new();
+            public Dictionary<uint, string?> AppliedPidRoutes { get; } = new();
+            public Dictionary<uint, string?> OsObservedPidRoutes { get; } = new();
             public DateTime? ConfigDirtySinceUtc { get; set; }
 
             public EngineRuntimeState(bool antiDuckingEnabled)
@@ -1010,6 +1150,7 @@ namespace WinMix.Native
                 PendingEndpointMutes.Clear();
                 PendingAppVolumeKeys.Clear();
                 PendingAppMuteKeys.Clear();
+                PendingAppOutputKeys.Clear();
             }
 
             public void MarkConfigDirty()
@@ -1033,6 +1174,7 @@ namespace WinMix.Native
             public string Key { get; init; } = string.Empty;
             public string GroupId { get; init; } = string.Empty;
             public uint Pid { get; init; }
+            public HashSet<uint> Pids { get; } = new();
             public string DisplayName { get; init; } = string.Empty;
             public string ExePath { get; init; } = string.Empty;
             public string EndpointId { get; init; } = string.Empty;

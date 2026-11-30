@@ -41,15 +41,12 @@ Unduh rilis terbaru langsung dari [GitHub Releases](https://github.com/exa31/win
 - 🗜️ **[WinMix-Windows-x64.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-Windows-x64.zip)**: Arsip portabel berisi `WinMix.exe`.
 
 ### macOS (`14.4+`)
-- 📀 **[WinMix-v1.2.0.dmg](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.2.0.dmg)** (Rekomendasi): Buka file `.dmg`, lalu tarik icon **WinMix** ke folder **Applications**.
-- 🗜️ **[WinMix-v1.2.0.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.2.0.zip)** (Portable): Ekstrak file `.zip` dan letakkan `WinMix.app` di `/Applications`.
+- 📀 **[WinMix-v1.3.0.dmg](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.3.0.dmg)** (Rekomendasi): Buka file `.dmg`, lalu tarik icon **WinMix** ke folder **Applications**.
+- 🗜️ **[WinMix-v1.3.0.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.3.0.zip)** (Portable): Ekstrak file `.zip` dan letakkan `WinMix.app` di `/Applications`.
 
 ---
 
-## ✨ Fitur Utama
-
-- 🛡️ **Anti-Ducking (Bypass Call Attenuation)**: Mencegah WhatsApp, FaceTime, Zoom, atau Google Meet mengecilkan (*ducking*) volume Spotify, YouTube, atau game secara otomatis saat panggilan suara/video aktif. Dilengkapi tombol toggle `[🛡️ Anti-Duck: ON/OFF]`.
-- 🎛️ **Per-App Volume Control (0% – 100%)**: Atur volume masing-masing aplikasi
+## 💻 Persyaratan Sistem (macOS)
 
 - **Sistem Operasi**: macOS 14.4 (Sonoma) atau lebih baru (termasuk macOS 15+ Sequoia / macOS 27).
 - **Arsitektur**: Apple Silicon (M1/M2/M3/M4) atau Intel Mac dengan Command Line Tools (`swiftc`, `clang`).
@@ -65,6 +62,7 @@ Tersedia project native **C# (.NET 8 WPF + COM WASAPI)** di subfolder [`windows/
   1. Menyetel kebijakan sistem `HKCU\Software\Microsoft\Multimedia\Audio\UserDuckingPreference = 3` (*Do nothing*).
   2. Mengaktifkan `IAudioSessionControl2.SetDuckingPreference(true)` per sesi aplikasi non-call agar Windows Audio Service (`AudioSrv`) tidak memotong volume secara mendadak.
   3. **Active Volume Lock & Restore**: Mengunci sesi via `ISimpleAudioVolume` + `IAudioVolumeDuckNotification` sehingga jika Windows atau driver menurunkan volume saat panggilan WA berlangsung, WinMix langsung mengembalikannya ke 100%, serta mendukung toggle mulus **100% ↔ 25% (Ducking Normal)**.
+- **Per-App Output Speaker Routing & Master Switcher**: Pilih speaker/headset khusus langsung dari setiap strip aplikasi (`Default`, speaker internal, Bluetooth headset, monitor HDMI, dll.) serta ganti speaker utama Windows langsung dari strip **Device** — lengkap dengan shortcut `★ Jadikan Output Sistem` seperti versi macOS.
 - **Per-App Mixer + Multi-Master Device**: Menampilkan setiap device output aktif berdampingan (*Master Devices*), fader vertikal kustom, VU meter real-time (Win11 Gradient & Classic 16-LED), dan ikon aplikasi asli Windows.
 - **System Tray Protection**: Menutup jendela (`X`) meminimalkan WinMix ke System Tray agar proteksi Anti-Ducking WA tetap aktif di background.
 
