@@ -36,13 +36,14 @@
 Unduh rilis terbaru langsung dari [GitHub Releases](https://github.com/exa31/winmix/releases/latest):
 
 ### Windows 10 / 11 (`.NET 8 WPF`)
-- 🪟 **[WinMix-Windows-x64-Standalone.exe](https://github.com/exa31/winmix/releases/latest/download/WinMix-Windows-x64-Standalone.exe)** (Rekomendasi): Langsung jalankan tanpa perlu install .NET runtime.
+- 📦 **[WinMix-Windows-x64.msi](https://github.com/exa31/winmix/releases/latest/download/WinMix-Windows-x64.msi)** (Rekomendasi Installer): Installer resmi Windows dengan shortcut Start Menu & Desktop (otomatis terpasang di `Program Files`, tanpa perlu install .NET runtime).
+- 🪟 **[WinMix-Windows-x64-Standalone.exe](https://github.com/exa31/winmix/releases/latest/download/WinMix-Windows-x64-Standalone.exe)**: Versi portabel single-file tanpa install .NET runtime.
 - 🪶 **[WinMix-Windows-x64-Lightweight.exe](https://github.com/exa31/winmix/releases/latest/download/WinMix-Windows-x64-Lightweight.exe)**: Versi ringan (membutuhkan .NET 8 Desktop Runtime).
 - 🗜️ **[WinMix-Windows-x64.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-Windows-x64.zip)**: Arsip portabel berisi `WinMix.exe`.
 
 ### macOS (`14.4+`)
-- 📀 **[WinMix-v1.3.0.dmg](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.3.0.dmg)** (Rekomendasi): Buka file `.dmg`, lalu tarik icon **WinMix** ke folder **Applications**.
-- 🗜️ **[WinMix-v1.3.0.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.3.0.zip)** (Portable): Ekstrak file `.zip` dan letakkan `WinMix.app` di `/Applications`.
+- 📀 **[WinMix-v1.3.1.dmg](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.3.1.dmg)** (Rekomendasi): Buka file `.dmg`, lalu tarik icon **WinMix** ke folder **Applications**.
+- 🗜️ **[WinMix-v1.3.1.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.3.1.zip)** (Portable): Ekstrak file `.zip` dan letakkan `WinMix.app` di `/Applications`.
 
 ---
 
@@ -67,13 +68,14 @@ Tersedia project native **C# (.NET 8 WPF + COM WASAPI)** di subfolder [`windows/
 - **System Tray Protection**: Menutup jendela (`X`) meminimalkan WinMix ke System Tray agar proteksi Anti-Ducking WA tetap aktif di background.
 
 ### Cara Build & Run di Windows / GitHub Actions:
-- **Otomatis lewat GitHub Actions**: Workflow [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) otomatis menjalankan `dotnet test` dan mengompilasi `WinMix-Windows-x64-Standalone.exe` & `WinMix-Windows-x64.zip`.
+- **Otomatis lewat GitHub Actions**: Workflow [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) otomatis menjalankan `dotnet test` lalu membangun **`WinMix-Windows-x64.msi`**, `WinMix-Windows-x64-Standalone.exe`, dan `WinMix-Windows-x64.zip`.
 - **Manual di PC Windows / Visual Studio 2022**:
   Buka `windows/WinMix.sln`, atau jalankan di PowerShell:
   ```powershell
   cd windows
   dotnet test WinMix.sln -c Release
-  dotnet publish WinMix.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+  dotnet publish WinMix.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o ..\dist\standalone
+  dotnet build Installer\WinMix.Installer.wixproj -c Release
   ```
 
 ---

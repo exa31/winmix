@@ -1,0 +1,19 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <PropertyGroup>
+    <OutputType>Package</OutputType>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <OutputName>WinMix-Windows-x64</OutputName>
+    <AppVersion Condition="'$(AppVersion)' == ''">1.3.1</AppVersion>
+    <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildThisFileDirectory)..\..\dist\standalone</PublishDir>
+    <PublishDirResolved>$([System.IO.Path]::GetFullPath('$(PublishDir)'))</PublishDirResolved>
+    <DefineConstants>AppVersion=$(AppVersion);PublishDir=$(PublishDirResolved)</DefineConstants>
+    <!-- Headless Windows Server CI containers do not allow interactive MSI ICE custom action validation -->
+    <SuppressValidation Condition="'$(GITHUB_ACTIONS)' == 'true'">true</SuppressValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+</Project>

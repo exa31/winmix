@@ -1,0 +1,80 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="WinMix"
+           Language="1033"
+           Version="$(var.AppVersion)"
+           Manufacturer="WinMix Contributors"
+           UpgradeCode="6E2B7A94-41C8-4F1D-9B3E-2A8D5C70E14F"
+           Scope="perMachine">
+
+    <SummaryInformation Description="WinMix - Open-Source Volume Mixer &amp; Anti-Ducking WhatsApp/VoIP untuk Windows 10/11"
+                        Manufacturer="WinMix Contributors" />
+
+    <MajorUpgrade DowngradeErrorMessage="Versi [ProductName] yang lebih baru sudah terpasang di PC ini." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="WinMixIcon" SourceFile="..\Assets\winmix.ico" />
+    <Property Id="ARPPRODUCTICON" Value="WinMixIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/exa31/winmix" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="WinMix" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="WinMixMenuFolder" Name="WinMix" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="WinMixAppComponents" Directory="INSTALLFOLDER">
+      <Component Id="WinMixMainExecutable" Guid="B74A8C31-5D2E-4E91-8A4C-9F3B2E1D075A">
+        <File Id="WinMixExe" Source="$(var.PublishDir)\WinMix.exe" KeyPath="yes" />
+        <Shortcut Id="StartMenuShortcut"
+                  Directory="WinMixMenuFolder"
+                  Name="WinMix"
+                  Description="Volume Mixer &amp; Anti-Ducking WhatsApp untuk Windows"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="WinMixIcon"
+                  Advertise="yes" />
+        <Shortcut Id="DesktopShortcut"
+                  Directory="DesktopFolder"
+                  Name="WinMix"
+                  Description="Volume Mixer &amp; Anti-Ducking WhatsApp untuk Windows"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="WinMixIcon"
+                  Advertise="yes" />
+      </Component>
+
+      <Component Id="WinMixLicenseDoc" Guid="91A4E5D2-3B60-47F8-B209-6C3D81E4A512">
+        <File Id="LicenseFile" Source="..\..\LICENSE" KeyPath="yes" />
+      </Component>
+
+      <Component Id="WinMixReadmeDoc" Guid="4F2A91B3-8E7D-4C1A-A520-7B3E1C90D468">
+        <File Id="ReadmeFile" Source="..\..\README.md" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="WinMixMenuCleanup" Directory="WinMixMenuFolder" Guid="C81F2D49-7A6B-41E3-92C5-4D8E1A730F9B">
+      <RegistryValue Root="HKLM"
+                     Key="Software\WinMix Contributors\WinMix"
+                     Name="StartMenuFolderCreated"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+      <RemoveFolder Id="RemoveWinMixMenuFolder" Directory="WinMixMenuFolder" On="uninstall" />
+    </Component>
+
+    <Feature Id="MainFeature" Title="WinMix" Level="1">
+      <ComponentGroupRef Id="WinMixAppComponents" />
+      <ComponentRef Id="WinMixMenuCleanup" />
+    </Feature>
+
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+
+  </Package>
+
+</Wix>
