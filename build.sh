@@ -85,14 +85,18 @@ codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" \
 
 codesign --verify --verbose=2 "$APP"
 
-echo "==> 7. Installing to /Applications"
-DEST="/Applications/WinMix.app"
-rm -rf "$DEST" 2>/dev/null || true
-ditto "$APP" "$DEST"
-echo "    Installed: $DEST"
+if [[ "$*" != *"--no-install"* ]]; then
+    echo "==> 7. Installing to /Applications"
+    DEST="/Applications/WinMix.app"
+    rm -rf "$DEST" 2>/dev/null || true
+    ditto "$APP" "$DEST"
+    echo "    Installed: $DEST"
 
-# Clean up old binary if present
-rm -rf /Applications/WindowsVolumeMixer.app 2>/dev/null || true
+    # Clean up old binary if present
+    rm -rf /Applications/WindowsVolumeMixer.app 2>/dev/null || true
+else
+    DEST="$APP"
+fi
 
 # Optional: Create DMG installer if --dmg flag is provided
 if [[ "$*" == *"--dmg"* ]]; then

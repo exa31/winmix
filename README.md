@@ -35,8 +35,14 @@
 
 Unduh rilis terbaru langsung dari [GitHub Releases](https://github.com/exa31/winmix/releases/latest):
 
-- 📀 **[WinMix-v1.1.0.dmg](https://github.com/exa31/winmix/releases/download/v1.1.0/WinMix-v1.1.0.dmg)** (Rekomendasi): Buka file `.dmg`, lalu tarik icon **WinMix** ke folder **Applications**.
-- 🗜️ **[WinMix-v1.1.0.zip](https://github.com/exa31/winmix/releases/download/v1.1.0/WinMix-v1.1.0.zip)** (Portable): Ekstrak file `.zip` dan letakkan `WinMix.app` di `/Applications`.
+### Windows 10 / 11 (`.NET 8 WPF`)
+- 🪟 **[WinMix-Windows-x64-Standalone.exe](https://github.com/exa31/winmix/releases/latest/download/WinMix-Windows-x64-Standalone.exe)** (Rekomendasi): Langsung jalankan tanpa perlu install .NET runtime.
+- 🪶 **[WinMix-Windows-x64-Lightweight.exe](https://github.com/exa31/winmix/releases/latest/download/WinMix-Windows-x64-Lightweight.exe)**: Versi ringan (membutuhkan .NET 8 Desktop Runtime).
+- 🗜️ **[WinMix-Windows-x64.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-Windows-x64.zip)**: Arsip portabel berisi `WinMix.exe`.
+
+### macOS (`14.4+`)
+- 📀 **[WinMix-v1.2.0.dmg](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.2.0.dmg)** (Rekomendasi): Buka file `.dmg`, lalu tarik icon **WinMix** ke folder **Applications**.
+- 🗜️ **[WinMix-v1.2.0.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.2.0.zip)** (Portable): Ekstrak file `.zip` dan letakkan `WinMix.app` di `/Applications`.
 
 ---
 
