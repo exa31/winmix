@@ -100,6 +100,46 @@ namespace WinMix.UI
             _engine.OpenWindowsSoundRouting();
         }
 
+        private void OnReloadAudioServiceClick(object sender, RoutedEventArgs e)
+        {
+            _engine.ReloadWindowsAudioService();
+        }
+
+        private void OnOpenCommunicationsClick(object sender, RoutedEventArgs e)
+        {
+            _engine.OpenCommunicationsPanel();
+        }
+
+        private void OnOpenSoundSettingsClick(object sender, RoutedEventArgs e)
+        {
+            _engine.OpenWindowsSoundSettings();
+        }
+
+        private void OnWindowsAudioMenuClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement el)
+            {
+                return;
+            }
+
+            ContextMenu menu = CreateThemedContextMenu(el);
+            menu.Placement = PlacementMode.Top;
+
+            AddMenuHeader(menu, "Pengaturan & Perbaikan Ducking Windows");
+            AddMenuAction(menu, "⚡ Terapkan Live (Reload Windows Audio)", _vm.AudioServiceReloaded, () =>
+                _engine.ReloadWindowsAudioService());
+            AddMenuAction(menu, "🎛️ Buka Tab Communications (mmsys.cpl,,2)", false, () =>
+                _engine.OpenCommunicationsPanel());
+
+            menu.Items.Add(CreateSeparator());
+            AddMenuAction(menu, "🔊 App Volume & Device Preferences", false, () =>
+                _engine.OpenWindowsSoundRouting());
+            AddMenuAction(menu, "🛠️ Windows Sound Devices (Matikan Enhancements)", false, () =>
+                _engine.OpenWindowsSoundSettings());
+
+            menu.IsOpen = true;
+        }
+
         private void OnDeviceFaderUserChanged(object? sender, double value)
         {
             if (sender is FrameworkElement el && el.DataContext is DeviceStripVm dev)

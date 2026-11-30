@@ -267,6 +267,18 @@ namespace WinMix.Native
     }
 
     [ComImport]
+    [Guid("1C158861-B533-4B30-B1CF-E853E51C59B8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IChannelAudioVolume
+    {
+        [PreserveSig] int GetChannelCount(out uint pdwCount);
+        [PreserveSig] int SetChannelVolume(uint dwIndex, float fLevel, ref Guid EventContext);
+        [PreserveSig] int GetChannelVolume(uint dwIndex, out float pfLevel);
+        [PreserveSig] int SetAllVolumes(uint dwCount, [In, MarshalAs(UnmanagedType.LPArray)] float[] pfVolumes, ref Guid EventContext);
+        [PreserveSig] int GetAllVolumes(uint dwCount, [Out, MarshalAs(UnmanagedType.LPArray)] float[] pfVolumes);
+    }
+
+    [ComImport]
     [Guid("C3B284D4-6D39-4359-B3CF-B56DDB3BB39C")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface IAudioVolumeDuckNotification

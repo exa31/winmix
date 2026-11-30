@@ -196,5 +196,16 @@ namespace WinMix.Tests
             Assert.Equal(endpointId, AudioRouter.UnpackRenderDeviceId(packed));
             Assert.Null(AudioRouter.UnpackRenderDeviceId("   "));
         }
+
+        [Fact]
+        public void DetectsBluetoothHandsFreeProfileNames()
+        {
+            Assert.True(DuckingController.IsBluetoothHandsFreeDeviceName("Headset (AirPods Pro Hands-Free AG Audio)"));
+            Assert.True(DuckingController.IsBluetoothHandsFreeDeviceName("WH-1000XM5 (Hands-Free)"));
+            Assert.True(DuckingController.IsBluetoothHandsFreeDeviceName("Bluetooth Device (HFP)"));
+            Assert.False(DuckingController.IsBluetoothHandsFreeDeviceName("Headphones (Sony WH-1000XM5 Stereo)"));
+            Assert.False(DuckingController.IsBluetoothHandsFreeDeviceName("Speakers (Realtek High Definition Audio)"));
+            Assert.False(DuckingController.IsBluetoothHandsFreeDeviceName(null));
+        }
     }
 }

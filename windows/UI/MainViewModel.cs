@@ -680,6 +680,13 @@ namespace WinMix.UI
         private bool _isTestingDucking;
         private string? _activeCallApp;
         private uint? _windowsDuckingPref;
+        private bool _needsAudioServiceReload;
+        private bool _audioServiceReloaded;
+        private bool _isBluetoothHfpActive;
+        private string? _bluetoothHfpDeviceName;
+        private int _optOutOkCount;
+        private int _optOutFailCount;
+        private int? _lastOptOutHResult;
         private string? _errorMessage;
         private string _defaultOutputName = "Speakers";
         private List<OutputDeviceOptionVm> _availableOutputDevices = new();
@@ -761,6 +768,100 @@ namespace WinMix.UI
                 if (SetField(ref _windowsDuckingPref, value))
                 {
                     Raise(nameof(FooterStatusText));
+                    Raise(nameof(FooterToolTip));
+                }
+            }
+        }
+
+        public bool NeedsAudioServiceReload
+        {
+            get => _needsAudioServiceReload;
+            private set
+            {
+                if (SetField(ref _needsAudioServiceReload, value))
+                {
+                    Raise(nameof(NeedsReloadBannerVisibility));
+                    Raise(nameof(ReloadBannerText));
+                    Raise(nameof(FooterToolTip));
+                }
+            }
+        }
+
+        public bool AudioServiceReloaded
+        {
+            get => _audioServiceReloaded;
+            private set
+            {
+                if (SetField(ref _audioServiceReloaded, value))
+                {
+                    Raise(nameof(FooterStatusText));
+                    Raise(nameof(FooterToolTip));
+                }
+            }
+        }
+
+        public bool IsBluetoothHfpActive
+        {
+            get => _isBluetoothHfpActive;
+            private set
+            {
+                if (SetField(ref _isBluetoothHfpActive, value))
+                {
+                    Raise(nameof(BluetoothHfpBannerVisibility));
+                    Raise(nameof(BluetoothHfpBannerText));
+                }
+            }
+        }
+
+        public string? BluetoothHfpDeviceName
+        {
+            get => _bluetoothHfpDeviceName;
+            private set
+            {
+                if (SetField(ref _bluetoothHfpDeviceName, value))
+                {
+                    Raise(nameof(BluetoothHfpBannerText));
+                }
+            }
+        }
+
+        public int OptOutOkCount
+        {
+            get => _optOutOkCount;
+            private set
+            {
+                if (SetField(ref _optOutOkCount, value))
+                {
+                    Raise(nameof(FooterStatusText));
+                    Raise(nameof(FooterToolTip));
+                }
+            }
+        }
+
+        public int OptOutFailCount
+        {
+            get => _optOutFailCount;
+            private set
+            {
+                if (SetField(ref _optOutFailCount, value))
+                {
+                    Raise(nameof(NeedsReloadBannerVisibility));
+                    Raise(nameof(ReloadBannerText));
+                    Raise(nameof(FooterStatusText));
+                    Raise(nameof(FooterToolTip));
+                }
+            }
+        }
+
+        public int? LastOptOutHResult
+        {
+            get => _lastOptOutHResult;
+            private set
+            {
+                if (SetField(ref _lastOptOutHResult, value))
+                {
+                    Raise(nameof(ReloadBannerText));
+                    Raise(nameof(FooterToolTip));
                 }
             }
         }
@@ -781,7 +882,20 @@ namespace WinMix.UI
         public string DevicesSectionTitle => MasterDevices.Count > 1 ? "Master Devices" : "Device";
         public Visibility EmptyStateVisibility => AppSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         public Visibility CallBannerVisibility => (IsCallActive || IsTestingDucking) ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility NeedsReloadBannerVisibility =>
+            (AntiDuckingEnabled && !AudioServiceReloaded && (NeedsAudioServiceReload || OptOutFailCount > 0))
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        public Visibility BluetoothHfpBannerVisibility => IsBluetoothHfpActive ? Visibility.Visible : Visibility.Collapsed;
         public Visibility ErrorBannerVisibility => string.IsNullOrEmpty(ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
+
+        public string ReloadBannerText => OptOutFailCount > 0 && LastOptOutHResult.HasValue
+            ? $"Windows menolak opt-out lintas app (0x{LastOptOutHResult.Value:X8}) — klik 'Terapkan Live' untuk reload Windows Audio agar Do Nothing langsung aktif."
+            : "Registry Do Nothing sudah disetel — klik 'Terapkan Live' (atau tombol Apply di Tab Communications) agar Windows Audio langsung memakainya.";
+
+        public string BluetoothHfpBannerText => string.IsNullOrWhiteSpace(BluetoothHfpDeviceName)
+            ? "Bluetooth Hands-Free aktif — jika suara musik mengecil/mono saat call, ubah Mic WhatsApp ke Mic Laptop."
+            : $"Bluetooth Hands-Free aktif ({BluetoothHfpDeviceName}) — agar musik tetap stereo 100%, ubah Mic WhatsApp ke Mic Laptop.";
 
         public string ActiveCallAppDisplay => string.IsNullOrWhiteSpace(ActiveCallApp) ? string.Empty : $"•  {ActiveCallApp}";
 
@@ -832,16 +946,25 @@ namespace WinMix.UI
             {
                 string reg = WindowsDuckingPref switch
                 {
-                    3 => " • Reg: Do Nothing",
+                    3 => AudioServiceReloaded ? " • AudioSrv: Synced" : " • Reg: Do Nothing",
                     1 => " • Reg: -80%",
                     2 => " • Reg: -50%",
                     0 => " • Reg: Mute",
                     _ => ""
                 };
+                string opt = (OptOutOkCount + OptOutFailCount) > 0
+                    ? (OptOutFailCount > 0 ? $" • OptOut: {OptOutOkCount} OK/{OptOutFailCount} Ditolak" : $" • OptOut: {OptOutOkCount} OK")
+                    : "";
                 string plural = AppSessions.Count == 1 ? "" : "s";
-                return $"WASAPI Aktif • {AppSessions.Count} app{plural}{reg}";
+                return $"WASAPI • {AppSessions.Count} app{plural}{reg}{opt}";
             }
         }
+
+        public string FooterToolTip =>
+            $"Registry UserDuckingPreference: {(WindowsDuckingPref?.ToString() ?? "Unknown")} (3 = Do Nothing)\n" +
+            $"AudioSrv Reloaded: {(AudioServiceReloaded ? "Ya (Aktif Live)" : "Belum di sesi ini")}\n" +
+            $"Session SetDuckingPreference(true): {OptOutOkCount} OK, {OptOutFailCount} Ditolak" +
+            (LastOptOutHResult.HasValue ? $" (Last HR: 0x{LastOptOutHResult.Value:X8})" : "");
 
         public MainViewModel(bool isClassicTheme, bool antiDuckingEnabled)
         {
@@ -856,6 +979,13 @@ namespace WinMix.UI
             IsTestingDucking = snap.IsTestingDucking;
             ActiveCallApp = snap.ActiveCallApp;
             WindowsDuckingPref = snap.WindowsDuckingPref;
+            NeedsAudioServiceReload = snap.NeedsAudioServiceReload;
+            AudioServiceReloaded = snap.AudioServiceReloaded;
+            IsBluetoothHfpActive = snap.IsBluetoothHfpActive;
+            BluetoothHfpDeviceName = snap.BluetoothHfpDeviceName;
+            OptOutOkCount = snap.OptOutOkCount;
+            OptOutFailCount = snap.OptOutFailCount;
+            LastOptOutHResult = snap.LastOptOutHResult;
             ErrorMessage = snap.ErrorMessage;
 
             var options = new List<OutputDeviceOptionVm>(snap.Endpoints.Count);
@@ -984,6 +1114,7 @@ namespace WinMix.UI
         private void RaiseAntiDuckProperties()
         {
             Raise(nameof(CallBannerVisibility));
+            Raise(nameof(NeedsReloadBannerVisibility));
             Raise(nameof(AntiDuckHeaderButtonText));
             Raise(nameof(AntiDuckToolTip));
             Raise(nameof(AntiDuckAccentBrush));

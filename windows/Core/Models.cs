@@ -41,6 +41,13 @@ namespace WinMix.Core
         public bool AntiDuckingEnabled { get; init; } = true;
         public bool IsTestingDucking { get; init; }
         public uint? WindowsDuckingPref { get; init; }
+        public bool NeedsAudioServiceReload { get; init; }
+        public bool AudioServiceReloaded { get; init; }
+        public bool IsBluetoothHfpActive { get; init; }
+        public string? BluetoothHfpDeviceName { get; init; }
+        public int OptOutOkCount { get; init; }
+        public int OptOutFailCount { get; init; }
+        public int? LastOptOutHResult { get; init; }
         public string? ErrorMessage { get; init; }
     }
 

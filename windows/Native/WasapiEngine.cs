@@ -96,7 +96,11 @@ namespace WinMix.Native
             {
                 st.Ducking.AntiDuckingEnabled = enabled;
                 _config.AntiDuckingEnabled = enabled;
-                SyncRegistryDuckingPolicy(_config, enabled);
+                if (SyncRegistryDuckingPolicy(_config, enabled))
+                {
+                    st.RegistryChangedThisSession = true;
+                    st.AudioServiceReloaded = false;
+                }
                 st.MarkConfigDirty();
             });
 
@@ -105,6 +109,15 @@ namespace WinMix.Native
 
         public void OpenWindowsSoundRouting()
             => RegistryDuckingGuard.OpenWindowsUri("ms-settings:apps-volume");
+
+        public void OpenCommunicationsPanel()
+            => RegistryDuckingGuard.OpenCommunicationsPanel();
+
+        public void OpenWindowsSoundSettings()
+            => RegistryDuckingGuard.OpenWindowsUri("ms-settings:sound");
+
+        public void ReloadWindowsAudioService()
+            => _commands.Enqueue(st => st.PendingAudioServiceReload = true);
 
         public void Dispose()
         {
@@ -121,7 +134,7 @@ namespace WinMix.Native
             uint selfPid = unchecked((uint)Environment.ProcessId);
             var state = new EngineRuntimeState(_config.AntiDuckingEnabled);
 
-            SyncRegistryDuckingPolicy(_config, state.Ducking.AntiDuckingEnabled);
+            state.RegistryChangedThisSession = SyncRegistryDuckingPolicy(_config, state.Ducking.AntiDuckingEnabled);
             try { _config.SaveTo(_configPath); } catch { }
 
             IMMDeviceEnumerator? enumerator = null;
@@ -129,12 +142,6 @@ namespace WinMix.Native
 
             try
             {
-                Type? enumType = Type.GetTypeFromCLSID(ComIds.CLSID_MMDeviceEnumerator);
-                if (enumType != null)
-                {
-                    enumerator = Activator.CreateInstance(enumType) as IMMDeviceEnumerator;
-                }
-
                 var sw = Stopwatch.StartNew();
                 double prevElapsed = sw.Elapsed.TotalSeconds;
 
@@ -155,9 +162,44 @@ namespace WinMix.Native
                     if (state.Ducking.AntiDuckingEnabled)
                     {
                         uint? curPref = RegistryDuckingGuard.GetDuckingPreference();
-                        if (curPref.HasValue && curPref.Value != RegistryDuckingGuard.DuckingDoNothing)
+                        if (!curPref.HasValue || curPref.Value != RegistryDuckingGuard.DuckingDoNothing)
                         {
-                            RegistryDuckingGuard.SetDuckingPreference(RegistryDuckingGuard.DuckingDoNothing);
+                            if (RegistryDuckingGuard.SetDuckingPreference(RegistryDuckingGuard.DuckingDoNothing))
+                            {
+                                state.RegistryChangedThisSession = true;
+                                state.AudioServiceReloaded = false;
+                            }
+                        }
+                    }
+
+                    if (state.PendingAudioServiceReload)
+                    {
+                        state.PendingAudioServiceReload = false;
+                        if (state.Ducking.AntiDuckingEnabled)
+                        {
+                            _ = RegistryDuckingGuard.SetDuckingPreference(RegistryDuckingGuard.DuckingDoNothing);
+                        }
+                        if (RegistryDuckingGuard.ReloadAudioService())
+                        {
+                            state.AudioServiceReloaded = true;
+                            state.RegistryChangedThisSession = false;
+                            duckHook?.Dispose();
+                            duckHook = null;
+                            ReleaseCom(enumerator);
+                            enumerator = null;
+                            state.InstanceOptOutResults.Clear();
+                            state.LastAppliedInstanceVols.Clear();
+                            state.OsObservedPidRoutes.Clear();
+                            Thread.Sleep(250);
+                        }
+                    }
+
+                    if (enumerator == null)
+                    {
+                        Type? enumType = Type.GetTypeFromCLSID(ComIds.CLSID_MMDeviceEnumerator);
+                        if (enumType != null)
+                        {
+                            enumerator = Activator.CreateInstance(enumType) as IMMDeviceEnumerator;
                         }
                     }
 
@@ -166,6 +208,9 @@ namespace WinMix.Native
                         PublishSnapshot(new MixerSnapshot
                         {
                             AntiDuckingEnabled = state.Ducking.AntiDuckingEnabled,
+                            WindowsDuckingPref = RegistryDuckingGuard.GetDuckingPreference(),
+                            NeedsAudioServiceReload = state.RegistryChangedThisSession && !state.AudioServiceReloaded,
+                            AudioServiceReloaded = state.AudioServiceReloaded,
                             ErrorMessage = "Gagal menginisialisasi WASAPI IMMDeviceEnumerator"
                         });
                         Thread.Sleep(250);
@@ -174,7 +219,7 @@ namespace WinMix.Native
 
                     try
                     {
-                        var (capturingPids, captureCallName) =
+                        var (capturingPids, captureCallName, hfpCaptureDevice) =
                             ScanActiveCapturePids(enumerator, selfPid, state.ProcessCache);
 
                         string defaultEpId = GetDefaultRenderEndpointId(enumerator);
@@ -301,6 +346,19 @@ namespace WinMix.Native
 
                         var sessionsOut = new List<AudioSessionInfo>();
                         var liveInstanceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        int optOutOkCount = 0;
+                        int optOutFailCount = 0;
+                        int? lastOptOutHResult = null;
+                        string? btHfpRenderName = null;
+
+                        foreach (var ep in endpointsOut)
+                        {
+                            if (ep.IsDefault && DuckingController.IsBluetoothHandsFreeDeviceName(ep.Name))
+                            {
+                                btHfpRenderName = ep.Name;
+                                break;
+                            }
+                        }
 
                         foreach (RuntimeGroup grp in ordered)
                         {
@@ -326,9 +384,21 @@ namespace WinMix.Native
                                     continue;
                                 }
 
+                                if (btHfpRenderName == null
+                                    && grp.IsActiveNow
+                                    && DuckingController.IsBluetoothHandsFreeDeviceName(grp.EndpointName))
+                                {
+                                    btHfpRenderName = grp.EndpointName;
+                                }
+
                                 string? customOutputId = ApplyAndResolveAppOutput(grp, _config, validEndpointIds, state);
 
-                                float userGain = _config.GetAppGain(grp.Key) ?? AdoptInitialGain(grp.Key, grp.ObservedVol);
+                                bool suppressDuckAdoption = state.Ducking.AntiDuckingEnabled
+                                    && !grp.IsCallApp
+                                    && (isCallActive || osCommCount > 0)
+                                    && grp.ObservedVol < 0.35f;
+                                float userGain = _config.GetAppGain(grp.Key)
+                                    ?? AdoptInitialGain(grp.Key, suppressDuckAdoption ? 1.0f : grp.ObservedVol);
                                 bool userMute = _config.GetAppMute(grp.Key) ?? AdoptInitialMute(grp.Key, grp.ObservedMute);
 
                                 float syncedGain = userGain;
@@ -338,10 +408,30 @@ namespace WinMix.Native
                                 {
                                     liveInstanceIds.Add(sess.InstanceId);
 
-                                    if (state.OptedOutInstances.Add(sess.InstanceId))
+                                    if (!grp.IsCallApp && !grp.IsSystemSounds)
                                     {
-                                        // Opt out of raw OS ducking once per session so WinMix smooth fade + lock guard handles everything cleanly
-                                        sess.Ctrl2.SetDuckingPreference(true);
+                                        if (!state.InstanceOptOutResults.TryGetValue(sess.InstanceId, out int optHr))
+                                        {
+                                            optHr = sess.Ctrl2.SetDuckingPreference(true);
+                                            state.InstanceOptOutResults[sess.InstanceId] = optHr;
+                                        }
+                                        if (optHr == 0)
+                                        {
+                                            optOutOkCount++;
+                                        }
+                                        else
+                                        {
+                                            optOutFailCount++;
+                                            lastOptOutHResult = optHr;
+                                        }
+                                    }
+
+                                    if (state.Ducking.AntiDuckingEnabled
+                                        && !grp.IsCallApp
+                                        && (isCallActive || osCommCount > 0)
+                                        && sess.ChannelVol != null)
+                                    {
+                                        EnsureChannelsUnattenuated(sess.ChannelVol, WinMixEventContext);
                                     }
 
                                     bool needWriteVol = state.PendingAppVolumeKeys.Contains(grp.Key);
@@ -436,7 +526,7 @@ namespace WinMix.Native
                             }
                         }
 
-                        PruneInstanceTracking(state.LastAppliedInstanceVols, state.OptedOutInstances, liveInstanceIds);
+                        PruneInstanceTracking(state.LastAppliedInstanceVols, state.InstanceOptOutResults, liveInstanceIds);
 
                         if (state.ConfigDirtySinceUtc.HasValue
                             && (utcNow - state.ConfigDirtySinceUtc.Value) >= TimeSpan.FromMilliseconds(300))
@@ -444,6 +534,11 @@ namespace WinMix.Native
                             try { _config.SaveTo(_configPath); } catch { }
                             state.ConfigDirtySinceUtc = null;
                         }
+
+                        string? hfpDevice = hfpCaptureDevice ?? btHfpRenderName;
+                        bool needsReload = state.Ducking.AntiDuckingEnabled
+                            && !state.AudioServiceReloaded
+                            && (state.RegistryChangedThisSession || optOutFailCount > 0 || osCommCount > 0);
 
                         PublishSnapshot(new MixerSnapshot
                         {
@@ -454,14 +549,29 @@ namespace WinMix.Native
                             AntiDuckingEnabled = state.Ducking.AntiDuckingEnabled,
                             IsTestingDucking = state.Ducking.IsTestingDucking,
                             WindowsDuckingPref = RegistryDuckingGuard.GetDuckingPreference(),
+                            NeedsAudioServiceReload = needsReload,
+                            AudioServiceReloaded = state.AudioServiceReloaded,
+                            IsBluetoothHfpActive = !string.IsNullOrEmpty(hfpDevice),
+                            BluetoothHfpDeviceName = hfpDevice,
+                            OptOutOkCount = optOutOkCount,
+                            OptOutFailCount = optOutFailCount,
+                            LastOptOutHResult = lastOptOutHResult,
                             ErrorMessage = null
                         });
                     }
                     catch (Exception ex)
                     {
+                        duckHook?.Dispose();
+                        duckHook = null;
+                        ReleaseCom(enumerator);
+                        enumerator = null;
+
                         PublishSnapshot(new MixerSnapshot
                         {
                             AntiDuckingEnabled = state.Ducking.AntiDuckingEnabled,
+                            WindowsDuckingPref = RegistryDuckingGuard.GetDuckingPreference(),
+                            NeedsAudioServiceReload = state.RegistryChangedThisSession && !state.AudioServiceReloaded,
+                            AudioServiceReloaded = state.AudioServiceReloaded,
                             ErrorMessage = $"WASAPI error: {ex.Message}"
                         });
                     }
@@ -504,28 +614,32 @@ namespace WinMix.Native
             SnapshotUpdated?.Invoke(snap);
         }
 
-        private static void SyncRegistryDuckingPolicy(WinMixConfig config, bool antiDuckEnabled)
+        private static bool SyncRegistryDuckingPolicy(WinMixConfig config, bool antiDuckEnabled)
         {
+            uint? current = RegistryDuckingGuard.GetDuckingPreference();
+            uint target;
+
             if (antiDuckEnabled)
             {
-                if (!config.OriginalWindowsDuckingPref.HasValue)
+                if (!config.OriginalWindowsDuckingPref.HasValue
+                    && current.HasValue
+                    && current.Value != RegistryDuckingGuard.DuckingDoNothing)
                 {
-                    uint? current = RegistryDuckingGuard.GetDuckingPreference();
-                    if (current.HasValue && current.Value != RegistryDuckingGuard.DuckingDoNothing)
-                    {
-                        config.OriginalWindowsDuckingPref = current.Value;
-                    }
+                    config.OriginalWindowsDuckingPref = current.Value;
                 }
-                RegistryDuckingGuard.SetDuckingPreference(RegistryDuckingGuard.DuckingDoNothing);
-            }
-            else if (config.OriginalWindowsDuckingPref.HasValue)
-            {
-                RegistryDuckingGuard.SetDuckingPreference(config.OriginalWindowsDuckingPref.Value);
+                target = RegistryDuckingGuard.DuckingDoNothing;
             }
             else
             {
-                RegistryDuckingGuard.SetDuckingPreference(RegistryDuckingGuard.DuckingReduce80);
+                target = config.OriginalWindowsDuckingPref ?? RegistryDuckingGuard.DuckingReduce80;
             }
+
+            bool changed = !current.HasValue || current.Value != target;
+            if (changed)
+            {
+                _ = RegistryDuckingGuard.SetDuckingPreference(target);
+            }
+            return changed;
         }
 
         private static string GetDefaultRenderEndpointId(IMMDeviceEnumerator enumerator)
@@ -705,24 +819,25 @@ namespace WinMix.Native
             return 0.0f;
         }
 
-        private static (HashSet<uint> Pids, string? DetectedName) ScanActiveCapturePids(
+        private static (HashSet<uint> Pids, string? DetectedName, string? HfpDeviceName) ScanActiveCapturePids(
             IMMDeviceEnumerator enumerator,
             uint selfPid,
             Dictionary<uint, (string ExePath, string? FileDesc)> metaCache)
         {
             var pids = new HashSet<uint>();
             string? detectedName = null;
+            string? hfpDeviceName = null;
             IMMDeviceCollection? collection = null;
 
             try
             {
                 if (enumerator.EnumAudioEndpoints(EDataFlow.eCapture, ComIds.DEVICE_STATE_ACTIVE, out collection) != 0 || collection == null)
                 {
-                    return (pids, detectedName);
+                    return (pids, detectedName, hfpDeviceName);
                 }
                 if (collection.GetCount(out uint count) != 0)
                 {
-                    return (pids, detectedName);
+                    return (pids, detectedName, hfpDeviceName);
                 }
                 for (uint i = 0; i < count; i++)
                 {
@@ -738,6 +853,7 @@ namespace WinMix.Native
                         if (mgr == null || mgr.GetSessionEnumerator(out sessionEnum) != 0 || sessionEnum == null) continue;
                         if (sessionEnum.GetCount(out int scount) != 0) continue;
 
+                        bool deviceHasActiveCapture = false;
                         for (int s = 0; s < scount; s++)
                         {
                             IAudioSessionControl? ctrl = null;
@@ -749,6 +865,7 @@ namespace WinMix.Native
                                 if (ctrl2.IsSystemSoundsSession() == 0) continue;
                                 if (ctrl2.GetProcessId(out uint pid) != 0 || pid == 0 || pid == selfPid) continue;
 
+                                deviceHasActiveCapture = true;
                                 pids.Add(pid);
                                 if (detectedName == null)
                                 {
@@ -768,6 +885,15 @@ namespace WinMix.Native
                                 ReleaseCom(ctrl);
                             }
                         }
+
+                        if (deviceHasActiveCapture && hfpDeviceName == null)
+                        {
+                            string? devName = ReadFriendlyDeviceName(dev);
+                            if (DuckingController.IsBluetoothHandsFreeDeviceName(devName))
+                            {
+                                hfpDeviceName = devName;
+                            }
+                        }
                     }
                     finally
                     {
@@ -782,7 +908,7 @@ namespace WinMix.Native
                 ReleaseCom(collection);
             }
 
-            return (pids, detectedName);
+            return (pids, detectedName, hfpDeviceName);
         }
 
         private static void CollectEndpointSessions(
@@ -879,6 +1005,7 @@ namespace WinMix.Native
                             Ctrl = ctrl,
                             Ctrl2 = ctrl2,
                             SimpleVol = simpleVol,
+                            ChannelVol = ctrl as IChannelAudioVolume,
                             CurrentOsVol = curVol,
                             CurrentOsMute = curMute
                         });
@@ -1042,9 +1169,31 @@ namespace WinMix.Native
             foreach (string k in expired) map.Remove(k);
         }
 
+        private static void EnsureChannelsUnattenuated(IChannelAudioVolume chVol, Guid ctx)
+        {
+            try
+            {
+                if (chVol.GetChannelCount(out uint count) != 0 || count == 0 || count > 32)
+                {
+                    return;
+                }
+                for (uint c = 0; c < count; c++)
+                {
+                    if (chVol.GetChannelVolume(c, out float lvl) == 0 && lvl < 0.97f)
+                    {
+                        _ = chVol.SetChannelVolume(c, 1.0f, ref ctx);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore COM exceptions if session expired mid-tick
+            }
+        }
+
         private static void PruneInstanceTracking(
             Dictionary<string, float> vols,
-            HashSet<string> optedOut,
+            Dictionary<string, int> optedOut,
             HashSet<string> liveIds)
         {
             var dead = new List<string>();
@@ -1055,7 +1204,7 @@ namespace WinMix.Native
             foreach (string id in dead) vols.Remove(id);
 
             dead.Clear();
-            foreach (string id in optedOut)
+            foreach (string id in optedOut.Keys)
             {
                 if (!liveIds.Contains(id)) dead.Add(id);
             }
@@ -1133,7 +1282,10 @@ namespace WinMix.Native
             public Dictionary<string, (float Level, float Peak)> SmoothEndpointLevels { get; } = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, (float Level, float Peak)> SmoothAppLevels { get; } = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, float> LastAppliedInstanceVols { get; } = new(StringComparer.OrdinalIgnoreCase);
-            public HashSet<string> OptedOutInstances { get; } = new(StringComparer.OrdinalIgnoreCase);
+            public Dictionary<string, int> InstanceOptOutResults { get; } = new(StringComparer.OrdinalIgnoreCase);
+            public bool PendingAudioServiceReload { get; set; }
+            public bool RegistryChangedThisSession { get; set; }
+            public bool AudioServiceReloaded { get; set; }
             public Dictionary<uint, (string ExePath, string? FileDesc)> ProcessCache { get; } = new();
             public Dictionary<uint, string?> AppliedPidRoutes { get; } = new();
             public Dictionary<uint, string?> OsObservedPidRoutes { get; } = new();
@@ -1165,6 +1317,7 @@ namespace WinMix.Native
             public IAudioSessionControl Ctrl { get; init; } = null!;
             public IAudioSessionControl2 Ctrl2 { get; init; } = null!;
             public ISimpleAudioVolume SimpleVol { get; init; } = null!;
+            public IChannelAudioVolume? ChannelVol { get; init; }
             public float CurrentOsVol { get; init; }
             public bool CurrentOsMute { get; init; }
         }

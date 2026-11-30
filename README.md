@@ -42,8 +42,8 @@ Unduh rilis terbaru langsung dari [GitHub Releases](https://github.com/exa31/win
 - 🗜️ **[WinMix-Windows-x64.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-Windows-x64.zip)**: Arsip portabel berisi `WinMix.exe`.
 
 ### macOS (`14.4+`)
-- 📀 **[WinMix-v1.3.1.dmg](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.3.1.dmg)** (Rekomendasi): Buka file `.dmg`, lalu tarik icon **WinMix** ke folder **Applications**.
-- 🗜️ **[WinMix-v1.3.1.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.3.1.zip)** (Portable): Ekstrak file `.zip` dan letakkan `WinMix.app` di `/Applications`.
+- 📀 **[WinMix-v1.4.0.dmg](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.4.0.dmg)** (Rekomendasi): Buka file `.dmg`, lalu tarik icon **WinMix** ke folder **Applications**.
+- 🗜️ **[WinMix-v1.4.0.zip](https://github.com/exa31/winmix/releases/latest/download/WinMix-v1.4.0.zip)** (Portable): Ekstrak file `.zip` dan letakkan `WinMix.app` di `/Applications`.
 
 ---
 
@@ -59,10 +59,11 @@ Unduh rilis terbaru langsung dari [GitHub Releases](https://github.com/exa31/win
 Tersedia project native **C# (.NET 8 WPF + COM WASAPI)** di subfolder [`windows/`](windows/) agar Anda dapat membukanya langsung di **Visual Studio** atau mem-build file `.exe` untuk mengatasi ducking panggilan **WhatsApp Desktop / WhatsApp Web / Discord / Zoom / Teams** di Windows.
 
 ### Fitur Versi Windows (`windows/`):
-- **3-Layer Anti-Ducking WhatsApp & VoIP**:
-  1. Menyetel kebijakan sistem `HKCU\Software\Microsoft\Multimedia\Audio\UserDuckingPreference = 3` (*Do nothing*).
-  2. Mengaktifkan `IAudioSessionControl2.SetDuckingPreference(true)` per sesi aplikasi non-call agar Windows Audio Service (`AudioSrv`) tidak memotong volume secara mendadak.
-  3. **Active Volume Lock & Restore**: Mengunci sesi via `ISimpleAudioVolume` + `IAudioVolumeDuckNotification` sehingga jika Windows atau driver menurunkan volume saat panggilan WA berlangsung, WinMix langsung mengembalikannya ke 100%, serta mendukung toggle mulus **100% ↔ 25% (Ducking Normal)**.
+- **4-Layer Anti-Ducking WhatsApp & VoIP + Live Reload**:
+  1. Menyetel kebijakan sistem `HKCU\Software\Microsoft\Multimedia\Audio\UserDuckingPreference = 3` (*Do nothing*) beserta broadcast `WM_SETTINGCHANGE`.
+  2. **1-Klik `Terapkan Live` (`Reload Windows Audio`) & `Tab Communications` (`mmsys.cpl,,2`)**: Memaksa `Audiosrv` langsung membuang cache ducking `-80%` tanpa restart PC, lengkap dengan deteksi otomatis jika opt-out lintas-proses ditolak Windows (`HRESULT`) atau saat **Bluetooth Hands-Free** aktif.
+  3. Mengaktifkan `IAudioSessionControl2.SetDuckingPreference(true)` per sesi non-call disertai pemantauan status COM (`OK` / `Ditolak`).
+  4. **Active Volume & Channel Lock**: Mengunci `ISimpleAudioVolume` + `IChannelAudioVolume` dan `IAudioVolumeDuckNotification` agar volume kembali ke 100%, serta mendukung toggle mulus **100% ↔ 25% (Ducking Normal)**.
 - **Per-App Output Speaker Routing & Master Switcher**: Pilih speaker/headset khusus langsung dari setiap strip aplikasi (`Default`, speaker internal, Bluetooth headset, monitor HDMI, dll.) serta ganti speaker utama Windows langsung dari strip **Device** — lengkap dengan shortcut `★ Jadikan Output Sistem` seperti versi macOS.
 - **Per-App Mixer + Multi-Master Device**: Menampilkan setiap device output aktif berdampingan (*Master Devices*), fader vertikal kustom, VU meter real-time (Win11 Gradient & Classic 16-LED), dan ikon aplikasi asli Windows.
 - **System Tray Protection**: Menutup jendela (`X`) meminimalkan WinMix ke System Tray agar proteksi Anti-Ducking WA tetap aktif di background.

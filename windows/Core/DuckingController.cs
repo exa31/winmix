@@ -67,5 +67,20 @@ namespace WinMix.Core
             }
             return expectedUserGain > 0.05f && observedWasapiVol < (expectedUserGain - 0.03f);
         }
+
+        public static bool IsBluetoothHandsFreeDeviceName(string? deviceName)
+        {
+            if (string.IsNullOrWhiteSpace(deviceName))
+            {
+                return false;
+            }
+
+            string low = deviceName.Trim().ToLowerInvariant();
+            return low.Contains("hands-free")
+                || low.Contains("handsfree")
+                || low.Contains("ag audio")
+                || low.Contains("(hfp)")
+                || low.Contains(" hfp");
+        }
     }
 }
