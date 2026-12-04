@@ -22,6 +22,7 @@ namespace WinMix.Core
         public string EndpointId { get; init; } = string.Empty;
         public string EndpointName { get; init; } = string.Empty;
         public string? CustomOutputEndpointId { get; init; }
+        public bool IsNotFollowingDefault { get; init; }
         public float UserGain { get; init; } = 1.0f;
         public float EffectiveGain { get; init; } = 1.0f;
         public bool Muted { get; init; }
@@ -48,6 +49,7 @@ namespace WinMix.Core
         public int OptOutOkCount { get; init; }
         public int OptOutFailCount { get; init; }
         public int? LastOptOutHResult { get; init; }
+        public long DeviceTopologyVersion { get; init; }
         public string? ErrorMessage { get; init; }
     }
 

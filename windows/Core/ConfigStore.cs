@@ -7,6 +7,9 @@ namespace WinMix.Core
 {
     public sealed class WinMixConfig
     {
+        public const int CurrentConfigVersion = 2;
+
+        public int ConfigVersion { get; set; } = CurrentConfigVersion;
         public bool AntiDuckingEnabled { get; set; } = true;
         public bool IsClassicTheme { get; set; }
         public Dictionary<string, float> AppGains { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -43,6 +46,7 @@ namespace WinMix.Core
                         parsed.AppGains = new Dictionary<string, float>(parsed.AppGains ?? new(), StringComparer.OrdinalIgnoreCase);
                         parsed.AppMutes = new Dictionary<string, bool>(parsed.AppMutes ?? new(), StringComparer.OrdinalIgnoreCase);
                         parsed.AppOutputs = new Dictionary<string, string>(parsed.AppOutputs ?? new(), StringComparer.OrdinalIgnoreCase);
+                        parsed.ConfigVersion = CurrentConfigVersion;
                         return parsed;
                     }
                 }
@@ -51,11 +55,12 @@ namespace WinMix.Core
             {
                 // Corrupt or unreadable config safely falls back to defaults
             }
-            return new WinMixConfig();
+            return new WinMixConfig { ConfigVersion = CurrentConfigVersion };
         }
 
         public void SaveTo(string path)
         {
+            ConfigVersion = CurrentConfigVersion;
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir))
             {

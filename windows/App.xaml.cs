@@ -18,9 +18,14 @@ namespace WinMix
         private MainViewModel? _viewModel;
         private MainWindow? _mainWindow;
         private WinForms.NotifyIcon? _trayIcon;
+        private WinForms.ContextMenuStrip? _trayMenu;
         private WinForms.ToolStripMenuItem? _trayAntiDuckItem;
+        private WinForms.ToolStripMenuItem? _trayMinimizeToTrayItem;
         private WinForms.ToolStripMenuItem? _trayThemeItem;
         private System.Drawing.Icon? _trayDrawingIcon;
+        private Action<MixerSnapshot>? _snapshotHandler;
+        private bool _isExiting;
+        private bool _trayHintShown;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -43,20 +48,31 @@ namespace WinMix
 
             _viewModel = new MainViewModel(_config.IsClassicTheme, _config.AntiDuckingEnabled);
             _engine = new WasapiEngine(_config, _configPath);
-            _mainWindow = new MainWindow(_engine, _config, _configPath, _viewModel);
+            _mainWindow = new MainWindow(
+                _engine,
+                _config,
+                _configPath,
+                _viewModel,
+                onExitRequested: () => ExitCleanly(fromWindowClose: false),
+                onWindowClosedExit: () => ExitCleanly(fromWindowClose: true),
+                onHiddenToTray: NotifyHiddenToTray,
+                onTrayPreferenceChanged: SyncTrayMenuState);
             MainWindow = _mainWindow;
 
+            SessionEnding += (_, _) => ExitCleanly(fromWindowClose: false, interactive: false);
             SetupTrayIcon();
 
-            _engine.SnapshotUpdated += snap =>
+            _snapshotHandler = snap =>
             {
-                if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+                if (_isExiting || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
                 Dispatcher.BeginInvoke(() =>
                 {
+                    if (_isExiting) return;
                     _viewModel?.ApplySnapshot(snap);
                     SyncTrayMenuState();
                 });
             };
+            _engine.SnapshotUpdated += _snapshotHandler;
 
             _mainWindow.Show();
         }
@@ -66,6 +82,7 @@ namespace WinMix
             _trayDrawingIcon = LoadEmbeddedTrayIcon();
 
             var menu = new WinForms.ContextMenuStrip();
+            _trayMenu = menu;
             var openItem = new WinForms.ToolStripMenuItem("Buka WinMix");
             if (openItem.Font != null)
             {
@@ -96,12 +113,25 @@ namespace WinMix
                 }
             };
 
+            _trayMinimizeToTrayItem = new WinForms.ToolStripMenuItem("Tetap jalan di Tray saat klik X")
+            {
+                Checked = _config.MinimizeToTrayOnClose,
+                CheckOnClick = false
+            };
+            _trayMinimizeToTrayItem.Click += (_, _) =>
+            {
+                _config.MinimizeToTrayOnClose = !_config.MinimizeToTrayOnClose;
+                try { _config.SaveTo(_configPath); } catch { }
+                SyncTrayMenuState();
+            };
+
             var quitItem = new WinForms.ToolStripMenuItem("Keluar dari WinMix");
-            quitItem.Click += (_, _) => ExitCleanly();
+            quitItem.Click += (_, _) => Dispatcher.BeginInvoke(() => ExitCleanly(fromWindowClose: false, interactive: true));
 
             menu.Items.Add(openItem);
             menu.Items.Add(_trayAntiDuckItem);
             menu.Items.Add(_trayThemeItem);
+            menu.Items.Add(_trayMinimizeToTrayItem);
             menu.Items.Add(new WinForms.ToolStripSeparator());
             menu.Items.Add(quitItem);
 
@@ -146,6 +176,28 @@ namespace WinMix
             {
                 _trayThemeItem.Text = GetThemeMenuText(_viewModel.IsClassicTheme);
             }
+            if (_trayMinimizeToTrayItem != null)
+            {
+                _trayMinimizeToTrayItem.Checked = _config.MinimizeToTrayOnClose;
+            }
+        }
+
+        private void NotifyHiddenToTray()
+        {
+            if (_trayIcon == null || _trayHintShown)
+            {
+                return;
+            }
+            _trayHintShown = true;
+            try
+            {
+                _trayIcon.ShowBalloonTip(
+                    3000,
+                    "WinMix masih berjalan di System Tray",
+                    "Klik ikon WinMix untuk membuka, atau klik kanan → Keluar untuk mematikan sepenuhnya.",
+                    WinForms.ToolTipIcon.Info);
+            }
+            catch { }
         }
 
         private static string GetThemeMenuText(bool isClassic)
@@ -166,22 +218,65 @@ namespace WinMix
             return null;
         }
 
-        private void ExitCleanly()
+        private void ExitCleanly(bool fromWindowClose, bool interactive = true)
         {
+            if (_isExiting)
+            {
+                return;
+            }
+            _isExiting = true;
+
+            bool needsAudioReloadAfterRestore = _engine?.NeedsAudioServiceReloadOnExit ?? false;
+
+            if (_engine != null && _snapshotHandler != null)
+            {
+                _engine.SnapshotUpdated -= _snapshotHandler;
+                _snapshotHandler = null;
+            }
+
             if (_trayIcon != null)
             {
                 _trayIcon.Visible = false;
+                _trayIcon.ContextMenuStrip = null;
                 _trayIcon.Dispose();
                 _trayIcon = null;
             }
+            _trayMenu?.Dispose();
+            _trayMenu = null;
             _trayDrawingIcon?.Dispose();
             _trayDrawingIcon = null;
 
             _engine?.Dispose();
             _engine = null;
 
-            _mainWindow?.ForceClose();
-            Shutdown();
+            if (interactive && needsAudioReloadAfterRestore)
+            {
+                var answer = MessageBox.Show(
+                    "Setting ducking Windows sudah dikembalikan ke normal di Registry.\n\n" +
+                    "Karena sebelumnya Windows Audio (Audiosrv) di-reload untuk Anti-Duck, ingin me-reload Windows Audio sekarang agar kembali normal seketika tanpa restart PC?",
+                    "WinMix — Kembalikan Audio Windows",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+
+                if (answer == MessageBoxResult.Yes)
+                {
+                    _ = RegistryDuckingGuard.ReloadAudioService();
+                }
+            }
+
+            if (!fromWindowClose)
+            {
+                _mainWindow?.ForceClose();
+            }
+
+            if (_singleInstanceMutex != null)
+            {
+                try { _singleInstanceMutex.ReleaseMutex(); } catch { }
+                _singleInstanceMutex.Dispose();
+                _singleInstanceMutex = null;
+            }
+
+            Shutdown(0);
         }
 
         protected override void OnExit(ExitEventArgs e)
@@ -189,11 +284,22 @@ namespace WinMix
             if (_trayIcon != null)
             {
                 _trayIcon.Visible = false;
+                _trayIcon.ContextMenuStrip = null;
                 _trayIcon.Dispose();
+                _trayIcon = null;
             }
+            _trayMenu?.Dispose();
+            _trayMenu = null;
             _trayDrawingIcon?.Dispose();
+            _trayDrawingIcon = null;
             _engine?.Dispose();
-            _singleInstanceMutex?.Dispose();
+            _engine = null;
+            if (_singleInstanceMutex != null)
+            {
+                try { _singleInstanceMutex.ReleaseMutex(); } catch { }
+                _singleInstanceMutex.Dispose();
+                _singleInstanceMutex = null;
+            }
             base.OnExit(e);
         }
     }

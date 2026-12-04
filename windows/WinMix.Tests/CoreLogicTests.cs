@@ -207,5 +207,58 @@ namespace WinMix.Tests
             Assert.False(DuckingController.IsBluetoothHandsFreeDeviceName("Speakers (Realtek High Definition Audio)"));
             Assert.False(DuckingController.IsBluetoothHandsFreeDeviceName(null));
         }
+
+        [Fact]
+        public void ConfigDefaultsMinimizeToTrayAndPersistsUserToggle()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), $"winmix_tray_{Guid.NewGuid():N}");
+            string path = Path.Combine(dir, "config.json");
+
+            try
+            {
+                Directory.CreateDirectory(dir);
+                var fresh = new WinMixConfig();
+                Assert.True(fresh.MinimizeToTrayOnClose);
+
+                fresh.MinimizeToTrayOnClose = false;
+                fresh.OriginalWindowsDuckingPref = 1;
+                fresh.SaveTo(path);
+
+                var reloaded = WinMixConfig.LoadFrom(path);
+                Assert.Equal(WinMixConfig.CurrentConfigVersion, reloaded.ConfigVersion);
+                Assert.False(reloaded.MinimizeToTrayOnClose);
+                Assert.Equal((uint?)1u, reloaded.OriginalWindowsDuckingPref);
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+            }
+        }
+
+        [Fact]
+        public void EndpointSelectorDropsUnpluggedDevicesImmediately()
+        {
+            var initial = new List<AudioEndpointInfo>
+            {
+                new() { Id = "ep_spk", Name = "Speakers", IsDefault = true },
+                new() { Id = "ep_usb", Name = "USB Headset", IsDefault = false }
+            };
+            var sessionsBefore = new List<AudioSessionInfo>
+            {
+                new() { Key = "spotify", EndpointId = "ep_usb", IsNotFollowingDefault = true }
+            };
+
+            var beforeSelected = EndpointSelector.SelectInUseEndpoints(initial, sessionsBefore);
+            Assert.Equal(2, beforeSelected.Count);
+
+            // Simulate USB Headset unplugged — no longer present in active endpoints
+            var afterUnplug = new List<AudioEndpointInfo>
+            {
+                new() { Id = "ep_spk", Name = "Speakers", IsDefault = true }
+            };
+            var afterSelected = EndpointSelector.SelectInUseEndpoints(afterUnplug, sessionsBefore);
+            Assert.Single(afterSelected);
+            Assert.Equal("ep_spk", afterSelected[0].Id);
+        }
     }
 }

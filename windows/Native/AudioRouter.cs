@@ -223,8 +223,8 @@ namespace WinMix.Native
 
                     int hrM = SetRole(ERole.eMultimedia);
                     int hrC = SetRole(ERole.eConsole);
-                    _ = SetRole(ERole.eCommunications);
-                    return hrM == 0 || hrC == 0;
+                    int hrComm = SetRole(ERole.eCommunications);
+                    return hrM == 0 || hrC == 0 || hrComm == 0;
                 });
             }
             catch
@@ -240,6 +240,35 @@ namespace WinMix.Native
             }
         }
 
+        public static bool ClearAllApplicationEndpoints()
+        {
+            return WithPolicyFactory((f21, fDown) =>
+            {
+                int hr = f21 != null
+                    ? f21.ClearAllPersistedApplicationDefaultEndpoints()
+                    : fDown!.ClearAllPersistedApplicationDefaultEndpoints();
+                return hr == 0;
+            });
+        }
+
+        /// <summary>
+        /// Nudges a stubborn app that is stuck on a non-default device back onto the system default
+        /// by briefly routing it to <paramref name="defaultEndpointId"/> and then clearing the persisted
+        /// override so it continues following future system default changes.
+        /// </summary>
+        public static bool NudgeApplicationToDefault(uint processId, string? defaultEndpointId)
+        {
+            if (processId == 0)
+            {
+                return false;
+            }
+            if (!string.IsNullOrWhiteSpace(defaultEndpointId))
+            {
+                _ = SetApplicationEndpoint(processId, defaultEndpointId);
+            }
+            return SetApplicationEndpoint(processId, null);
+        }
+
         public static string? GetApplicationEndpoint(uint processId)
         {
             if (processId == 0)
@@ -249,34 +278,43 @@ namespace WinMix.Native
 
             return WithPolicyFactory<string?>((f21, fDown) =>
             {
-                IntPtr hResult = IntPtr.Zero;
-                try
+                ERole[] roles = { ERole.eMultimedia, ERole.eConsole, ERole.eCommunications };
+                foreach (ERole role in roles)
                 {
-                    int hr = f21 != null
-                        ? f21.GetPersistedDefaultAudioEndpoint(processId, EDataFlow.eRender, ERole.eMultimedia, out hResult)
-                        : fDown!.GetPersistedDefaultAudioEndpoint(processId, EDataFlow.eRender, ERole.eMultimedia, out hResult);
-
-                    if (hr != 0 || hResult == IntPtr.Zero)
+                    IntPtr hResult = IntPtr.Zero;
+                    try
                     {
-                        return null;
-                    }
+                        int hr = f21 != null
+                            ? f21.GetPersistedDefaultAudioEndpoint(processId, EDataFlow.eRender, role, out hResult)
+                            : fDown!.GetPersistedDefaultAudioEndpoint(processId, EDataFlow.eRender, role, out hResult);
 
-                    IntPtr rawPtr = WindowsGetStringRawBuffer(hResult, out uint len);
-                    if (rawPtr == IntPtr.Zero || len == 0)
+                        if (hr != 0 || hResult == IntPtr.Zero)
+                        {
+                            continue;
+                        }
+
+                        IntPtr rawPtr = WindowsGetStringRawBuffer(hResult, out uint len);
+                        if (rawPtr == IntPtr.Zero || len == 0)
+                        {
+                            continue;
+                        }
+
+                        string? rawStr = Marshal.PtrToStringUni(rawPtr, (int)len);
+                        string? unpacked = UnpackRenderDeviceId(rawStr);
+                        if (!string.IsNullOrEmpty(unpacked))
+                        {
+                            return unpacked;
+                        }
+                    }
+                    finally
                     {
-                        return null;
+                        if (hResult != IntPtr.Zero)
+                        {
+                            _ = WindowsDeleteString(hResult);
+                        }
                     }
-
-                    string? rawStr = Marshal.PtrToStringUni(rawPtr, (int)len);
-                    return UnpackRenderDeviceId(rawStr);
                 }
-                finally
-                {
-                    if (hResult != IntPtr.Zero)
-                    {
-                        _ = WindowsDeleteString(hResult);
-                    }
-                }
+                return null;
             });
         }
 

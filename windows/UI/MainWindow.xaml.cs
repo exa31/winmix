@@ -18,18 +18,36 @@ namespace WinMix.UI
         private readonly WinMixConfig _config;
         private readonly string _configPath;
         private readonly MainViewModel _vm;
+        private readonly Action _onExitRequested;
+        private readonly Action _onWindowClosedExit;
+        private readonly Action _onHiddenToTray;
+        private readonly Action _onTrayPreferenceChanged;
+        private ContextMenu? _activeContextMenu;
         private bool _allowClose;
+        private bool _exitingFromWindowClose;
 
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-        public MainWindow(WasapiEngine engine, WinMixConfig config, string configPath, MainViewModel viewModel)
+        public MainWindow(
+            WasapiEngine engine,
+            WinMixConfig config,
+            string configPath,
+            MainViewModel viewModel,
+            Action onExitRequested,
+            Action onWindowClosedExit,
+            Action onHiddenToTray,
+            Action onTrayPreferenceChanged)
         {
             InitializeComponent();
             _engine = engine;
             _config = config;
             _configPath = configPath;
             _vm = viewModel;
+            _onExitRequested = onExitRequested;
+            _onWindowClosedExit = onWindowClosedExit;
+            _onHiddenToTray = onHiddenToTray;
+            _onTrayPreferenceChanged = onTrayPreferenceChanged;
             DataContext = _vm;
 
             try
@@ -47,23 +65,52 @@ namespace WinMix.UI
                     ApplyWindowChromeTheme();
                 }
             };
+            _vm.DeviceTopologyChanged += () =>
+            {
+                if (_activeContextMenu is { IsOpen: true } openMenu)
+                {
+                    openMenu.IsOpen = false;
+                }
+            };
         }
 
         public void ForceClose()
         {
             _allowClose = true;
-            Close();
+            if (IsLoaded)
+            {
+                Close();
+            }
         }
 
         protected override void OnClosing(CancelEventArgs e)
         {
-            if (!_allowClose && _config.MinimizeToTrayOnClose)
+            if (_allowClose)
+            {
+                base.OnClosing(e);
+                return;
+            }
+
+            if (_config.MinimizeToTrayOnClose)
             {
                 e.Cancel = true;
                 Hide();
+                _onHiddenToTray();
                 return;
             }
+
+            _allowClose = true;
+            _exitingFromWindowClose = true;
             base.OnClosing(e);
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            base.OnClosed(e);
+            if (_exitingFromWindowClose)
+            {
+                _onWindowClosedExit();
+            }
         }
 
         private void ApplyWindowChromeTheme()
@@ -132,10 +179,36 @@ namespace WinMix.UI
                 _engine.OpenCommunicationsPanel());
 
             menu.Items.Add(CreateSeparator());
+            AddMenuAction(menu, "↺ Reset Semua Routing App ke Default", false, () =>
+            {
+                foreach (var app in _vm.AppSessions)
+                {
+                    if (!app.IsSystemSounds)
+                    {
+                        app.MarkUserOutputEdit(null, _vm.DefaultOutputName);
+                    }
+                }
+                _engine.ClearAllAppOutputs();
+            });
             AddMenuAction(menu, "🔊 App Volume & Device Preferences", false, () =>
                 _engine.OpenWindowsSoundRouting());
             AddMenuAction(menu, "🛠️ Windows Sound Devices (Matikan Enhancements)", false, () =>
                 _engine.OpenWindowsSoundSettings());
+
+            menu.Items.Add(CreateSeparator());
+            AddMenuHeader(menu, "Perilaku WinMix");
+            AddMenuAction(menu, "Tetap jalan di Tray saat klik X", _config.MinimizeToTrayOnClose, () =>
+            {
+                _config.MinimizeToTrayOnClose = !_config.MinimizeToTrayOnClose;
+                try { _config.SaveTo(_configPath); } catch { }
+                _onTrayPreferenceChanged();
+            });
+            AddMenuAction(menu, "Sembunyikan ke System Tray", false, () =>
+            {
+                Hide();
+                _onHiddenToTray();
+            });
+            AddMenuAction(menu, "⏻ Keluar (Matikan WinMix)", false, () => _onExitRequested());
 
             menu.IsOpen = true;
         }
@@ -193,10 +266,11 @@ namespace WinMix.UI
                     foreach (var app in _vm.AppSessions)
                     {
                         if (!app.IsSystemSounds
-                            && string.Equals(app.CustomOutputEndpointId, dev.Id, StringComparison.OrdinalIgnoreCase))
+                            && (string.Equals(app.CustomOutputEndpointId, dev.Id, StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(app.EndpointId, dev.Id, StringComparison.OrdinalIgnoreCase)))
                         {
                             app.MarkUserOutputEdit(null, _vm.DefaultOutputName);
-                            _engine.SetAppOutputEndpoint(app.SessionKey, null);
+                            _engine.ResetAppOutputToDefault(app.SessionKey);
                         }
                     }
                 });
@@ -229,32 +303,55 @@ namespace WinMix.UI
 
             ContextMenu menu = CreateThemedContextMenu(el);
 
-            if (app.HasCustomOutput && !string.IsNullOrWhiteSpace(app.CustomOutputEndpointId))
+            if (app.ShowsNonDefaultWarning)
             {
-                string customEpId = app.CustomOutputEndpointId;
-                AddMenuAction(menu, "★ Jadikan Output Sistem", false, () =>
-                    _engine.SetDefaultSystemEndpoint(customEpId));
-                menu.Items.Add(CreateSeparator());
+                AddMenuHeader(menu, $"⚠ Tidak ikuti Default (keluar di {app.ActualEndpointName})");
+                AddMenuAction(menu, $"↺ Pindahkan & Ikuti Default ({_vm.DefaultOutputName})", false, () =>
+                {
+                    app.MarkUserOutputEdit(null, _vm.DefaultOutputName);
+                    _engine.ResetAppOutputToDefault(app.SessionKey);
+                });
+                if (!string.IsNullOrWhiteSpace(app.EndpointId))
+                {
+                    string actualEpId = app.EndpointId;
+                    AddMenuAction(menu, $"★ Jadikan {app.ActualEndpointName} Output Utama", false, () =>
+                        _engine.SetDefaultSystemEndpoint(actualEpId));
+                }
             }
-
-            AddMenuAction(menu, $"Default ({_vm.DefaultOutputName})", !app.HasCustomOutput, () =>
+            else
             {
-                app.MarkUserOutputEdit(null, _vm.DefaultOutputName);
-                _engine.SetAppOutputEndpoint(app.SessionKey, null);
-            });
+                if (app.HasCustomOutput && !string.IsNullOrWhiteSpace(app.CustomOutputEndpointId))
+                {
+                    string customEpId = app.CustomOutputEndpointId;
+                    AddMenuAction(menu, "★ Jadikan Output Sistem", false, () =>
+                        _engine.SetDefaultSystemEndpoint(customEpId));
+                    menu.Items.Add(CreateSeparator());
+                }
+
+                AddMenuAction(menu, $"Default ({_vm.DefaultOutputName})", !app.HasCustomOutput && !app.IsNotFollowingDefault, () =>
+                {
+                    app.MarkUserOutputEdit(null, _vm.DefaultOutputName);
+                    _engine.ResetAppOutputToDefault(app.SessionKey);
+                });
+            }
 
             if (_vm.AvailableOutputDevices.Count > 0)
             {
                 menu.Items.Add(CreateSeparator());
+                AddMenuHeader(menu, "Pilih Speaker Khusus untuk App Ini");
                 foreach (var opt in _vm.AvailableOutputDevices)
                 {
                     string epId = opt.Id;
                     string epName = opt.Name;
-                    string label = opt.IsDefault ? $"{epName} (Sistem)" : epName;
-                    bool isSelected = app.HasCustomOutput
+                    bool isActual = string.Equals(app.EndpointId, epId, StringComparison.OrdinalIgnoreCase);
+                    bool isPinned = app.HasCustomOutput
                         && string.Equals(app.CustomOutputEndpointId, epId, StringComparison.OrdinalIgnoreCase);
 
-                    AddMenuAction(menu, label, isSelected, () =>
+                    string label = opt.IsDefault
+                        ? $"{epName} (Default Sistem)"
+                        : (isActual && !isPinned ? $"{epName} (Sedang dipakai)" : epName);
+
+                    AddMenuAction(menu, label, isPinned || (app.ShowsNonDefaultWarning && isActual), () =>
                     {
                         app.MarkUserOutputEdit(epId, epName);
                         _engine.SetAppOutputEndpoint(app.SessionKey, epId);
@@ -284,6 +381,14 @@ namespace WinMix.UI
             {
                 menu.Style = menuStyle;
             }
+            _activeContextMenu = menu;
+            menu.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_activeContextMenu, menu))
+                {
+                    _activeContextMenu = null;
+                }
+            };
             return menu;
         }
 

@@ -280,6 +280,7 @@ namespace WinMix.UI
         private string _endpointName = string.Empty;
         private string? _customOutputEndpointId;
         private string? _resolvedCustomOutputName;
+        private bool _isNotFollowingDefault;
         private string _defaultOutputName = "Speakers";
         private double _userGain = 1.0;
         private double _effectiveGain = 1.0;
@@ -298,8 +299,11 @@ namespace WinMix.UI
         public string GroupId { get; }
         public string SessionKey { get; }
         public string EndpointId => _endpointId;
+        public string ActualEndpointName => _endpointName;
         public string? CustomOutputEndpointId => _customOutputEndpointId;
         public bool HasCustomOutput => !IsSystemSounds && !string.IsNullOrWhiteSpace(_customOutputEndpointId);
+        public bool IsNotFollowingDefault => !IsSystemSounds && _isNotFollowingDefault;
+        public bool ShowsNonDefaultWarning => !IsSystemSounds && !HasCustomOutput && _isNotFollowingDefault;
 
         public string DisplayName
         {
@@ -451,27 +455,36 @@ namespace WinMix.UI
             {
                 if (IsSystemSounds) return "Ikuti Sistem";
                 if (HasCustomOutput) return ShortenDeviceName(_resolvedCustomOutputName ?? _endpointName);
+                if (ShowsNonDefaultWarning) return ShortenDeviceName(_endpointName);
                 return "Default";
             }
         }
 
         public Geometry OutputIconGeometry => HasCustomOutput
             ? DeviceStripVm.IconForDeviceName(_resolvedCustomOutputName ?? _endpointName)
-            : ThemePalette.SpeakerOnGeometry;
+            : (ShowsNonDefaultWarning
+                ? DeviceStripVm.IconForDeviceName(_endpointName)
+                : ThemePalette.SpeakerOnGeometry);
 
         public Brush OutputPillBackground => HasCustomOutput && !IsSystemSounds
             ? (IsClassic ? ThemePalette.ClassicPillBg : ThemePalette.Win11BlueSoft)
-            : PillBackground;
+            : (ShowsNonDefaultWarning
+                ? ThemePalette.OrangeSoftBg
+                : PillBackground);
 
         public Brush OutputPillForeground => IsSystemSounds
             ? SubTextBrush
             : (HasCustomOutput
                 ? (IsClassic ? ThemePalette.ClassicText : ThemePalette.Win11Blue)
-                : PrimaryTextBrush);
+                : (ShowsNonDefaultWarning
+                    ? ThemePalette.OrangeAccent
+                    : PrimaryTextBrush));
 
         public Brush OutputPillBorder => HasCustomOutput && !IsSystemSounds && !IsClassic
             ? ThemePalette.Win11BlueBorder
-            : Brushes.Transparent;
+            : (ShowsNonDefaultWarning
+                ? ThemePalette.OrangeAccent
+                : Brushes.Transparent);
 
         public string OutputToolTip
         {
@@ -484,7 +497,11 @@ namespace WinMix.UI
                 if (HasCustomOutput)
                 {
                     string devName = _resolvedCustomOutputName ?? _endpointName;
-                    return $"Output Custom: {devName}\nKlik untuk ganti speaker khusus {DisplayName}";
+                    return $"Output Khusus: {devName}\nKlik untuk ganti speaker atau kembalikan ke Default";
+                }
+                if (ShowsNonDefaultWarning)
+                {
+                    return $"Tidak mengikuti Default ({_defaultOutputName})\nSedang keluar di: {_endpointName}\nKlik untuk pindahkan ke Default atau pilih speaker lain";
                 }
                 return $"Output: Default ({_defaultOutputName})\nKlik untuk pilih speaker khusus untuk {DisplayName}";
             }
@@ -556,6 +573,10 @@ namespace WinMix.UI
             _lastOutputEditUtc = DateTime.UtcNow;
             _customOutputEndpointId = string.IsNullOrWhiteSpace(customEndpointId) ? null : customEndpointId.Trim();
             _resolvedCustomOutputName = _customOutputEndpointId != null ? endpointDisplayName : null;
+            if (_customOutputEndpointId == null)
+            {
+                _isNotFollowingDefault = false;
+            }
             RaiseOutputProperties();
         }
 
@@ -585,7 +606,10 @@ namespace WinMix.UI
                 outputMetaChanged = true;
             }
 
-            if ((DateTime.UtcNow - _lastOutputEditUtc).TotalMilliseconds > 600)
+            bool customDeviceUnplugged = _customOutputEndpointId != null
+                && !endpointNamesById.ContainsKey(_customOutputEndpointId);
+
+            if (customDeviceUnplugged || (DateTime.UtcNow - _lastOutputEditUtc).TotalMilliseconds > 600)
             {
                 string? nextCustom = string.IsNullOrWhiteSpace(info.CustomOutputEndpointId) ? null : info.CustomOutputEndpointId;
                 string? nextCustomName = nextCustom != null && endpointNamesById.TryGetValue(nextCustom, out string? n)
@@ -597,6 +621,12 @@ namespace WinMix.UI
                 {
                     _customOutputEndpointId = nextCustom;
                     _resolvedCustomOutputName = nextCustomName;
+                    outputMetaChanged = true;
+                }
+
+                if (_isNotFollowingDefault != info.IsNotFollowingDefault)
+                {
+                    _isNotFollowingDefault = info.IsNotFollowingDefault;
                     outputMetaChanged = true;
                 }
             }
@@ -627,7 +657,10 @@ namespace WinMix.UI
 
         private void RaiseOutputProperties()
         {
+            Raise(nameof(ActualEndpointName));
             Raise(nameof(HasCustomOutput));
+            Raise(nameof(IsNotFollowingDefault));
+            Raise(nameof(ShowsNonDefaultWarning));
             Raise(nameof(OutputButtonVisibility));
             Raise(nameof(SystemOutputLabelVisibility));
             Raise(nameof(OutputSelectorLabel));
@@ -689,7 +722,10 @@ namespace WinMix.UI
         private int? _lastOptOutHResult;
         private string? _errorMessage;
         private string _defaultOutputName = "Speakers";
+        private long _lastDeviceTopologyVersion = -1;
         private List<OutputDeviceOptionVm> _availableOutputDevices = new();
+
+        public event Action? DeviceTopologyChanged;
 
         public ObservableCollection<DeviceStripVm> MasterDevices { get; } = new();
         public ObservableCollection<AppStripVm> AppSessions { get; } = new();
@@ -883,15 +919,17 @@ namespace WinMix.UI
         public Visibility EmptyStateVisibility => AppSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         public Visibility CallBannerVisibility => (IsCallActive || IsTestingDucking) ? Visibility.Visible : Visibility.Collapsed;
         public Visibility NeedsReloadBannerVisibility =>
-            (AntiDuckingEnabled && !AudioServiceReloaded && (NeedsAudioServiceReload || OptOutFailCount > 0))
+            (!AudioServiceReloaded && (NeedsAudioServiceReload || (AntiDuckingEnabled && OptOutFailCount > 0)))
             ? Visibility.Visible
             : Visibility.Collapsed;
         public Visibility BluetoothHfpBannerVisibility => IsBluetoothHfpActive ? Visibility.Visible : Visibility.Collapsed;
         public Visibility ErrorBannerVisibility => string.IsNullOrEmpty(ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
 
-        public string ReloadBannerText => OptOutFailCount > 0 && LastOptOutHResult.HasValue
-            ? $"Windows menolak opt-out lintas app (0x{LastOptOutHResult.Value:X8}) — klik 'Terapkan Live' untuk reload Windows Audio agar Do Nothing langsung aktif."
-            : "Registry Do Nothing sudah disetel — klik 'Terapkan Live' (atau tombol Apply di Tab Communications) agar Windows Audio langsung memakainya.";
+        public string ReloadBannerText => !AntiDuckingEnabled
+            ? "Mode Ducking Normal dikembalikan di Registry — klik 'Terapkan Live' (atau Apply di Tab Communications) agar Windows Audio langsung memakainya."
+            : (OptOutFailCount > 0 && LastOptOutHResult.HasValue
+                ? $"Windows menolak opt-out lintas app (0x{LastOptOutHResult.Value:X8}) — klik 'Terapkan Live' untuk reload Windows Audio agar Do Nothing langsung aktif."
+                : "Registry Do Nothing sudah disetel — klik 'Terapkan Live' (atau tombol Apply di Tab Communications) agar Windows Audio langsung memakainya.");
 
         public string BluetoothHfpBannerText => string.IsNullOrWhiteSpace(BluetoothHfpDeviceName)
             ? "Bluetooth Hands-Free aktif — jika suara musik mengecil/mono saat call, ubah Mic WhatsApp ke Mic Laptop."
@@ -1008,7 +1046,18 @@ namespace WinMix.UI
             }
 
             _availableOutputDevices = options;
+            Raise(nameof(AvailableOutputDevices));
             DefaultOutputName = defName;
+
+            if (_lastDeviceTopologyVersion != snap.DeviceTopologyVersion)
+            {
+                bool hadPrevious = _lastDeviceTopologyVersion >= 0;
+                _lastDeviceTopologyVersion = snap.DeviceTopologyVersion;
+                if (hadPrevious)
+                {
+                    DeviceTopologyChanged?.Invoke();
+                }
+            }
 
             var inUse = EndpointSelector.SelectInUseEndpoints(snap.Endpoints, snap.Sessions);
             ReconcileEndpoints(inUse);
@@ -1115,6 +1164,7 @@ namespace WinMix.UI
         {
             Raise(nameof(CallBannerVisibility));
             Raise(nameof(NeedsReloadBannerVisibility));
+            Raise(nameof(ReloadBannerText));
             Raise(nameof(AntiDuckHeaderButtonText));
             Raise(nameof(AntiDuckToolTip));
             Raise(nameof(AntiDuckAccentBrush));
