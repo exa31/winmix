@@ -211,10 +211,21 @@ namespace WinMix
                 if (info?.Stream != null)
                 {
                     using Stream s = info.Stream;
-                    return new System.Drawing.Icon(s);
+                    return new System.Drawing.Icon(s, WinForms.SystemInformation.SmallIconSize);
                 }
             }
             catch { }
+
+            try
+            {
+                string? exePath = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
+                {
+                    return System.Drawing.Icon.ExtractAssociatedIcon(exePath);
+                }
+            }
+            catch { }
+
             return null;
         }
 

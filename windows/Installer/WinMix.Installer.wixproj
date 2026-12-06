@@ -4,7 +4,7 @@
     <OutputType>Package</OutputType>
     <InstallerPlatform>x64</InstallerPlatform>
     <OutputName>WinMix-Windows-x64</OutputName>
-    <AppVersion Condition="'$(AppVersion)' == ''">1.5.0</AppVersion>
+    <AppVersion Condition="'$(AppVersion)' == ''">1.5.1</AppVersion>
     <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildThisFileDirectory)..\..\dist\standalone</PublishDir>
     <PublishDirResolved>$([System.IO.Path]::GetFullPath('$(PublishDir)'))</PublishDirResolved>
     <DefineConstants>AppVersion=$(AppVersion);PublishDir=$(PublishDirResolved)</DefineConstants>

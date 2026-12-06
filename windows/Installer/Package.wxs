@@ -15,8 +15,8 @@
 
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
-    <Icon Id="WinMixIcon" SourceFile="..\Assets\winmix.ico" />
-    <Property Id="ARPPRODUCTICON" Value="WinMixIcon" />
+    <Icon Id="WinMixIcon.ico" SourceFile="..\Assets\winmix.ico" />
+    <Property Id="ARPPRODUCTICON" Value="WinMixIcon.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/exa31/winmix" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -32,20 +32,6 @@
     <ComponentGroup Id="WinMixAppComponents" Directory="INSTALLFOLDER">
       <Component Id="WinMixMainExecutable" Guid="B74A8C31-5D2E-4E91-8A4C-9F3B2E1D075A">
         <File Id="WinMixExe" Source="$(var.PublishDir)\WinMix.exe" KeyPath="yes" />
-        <Shortcut Id="StartMenuShortcut"
-                  Directory="WinMixMenuFolder"
-                  Name="WinMix"
-                  Description="Volume Mixer &amp; Anti-Ducking WhatsApp untuk Windows"
-                  WorkingDirectory="INSTALLFOLDER"
-                  Icon="WinMixIcon"
-                  Advertise="yes" />
-        <Shortcut Id="DesktopShortcut"
-                  Directory="DesktopFolder"
-                  Name="WinMix"
-                  Description="Volume Mixer &amp; Anti-Ducking WhatsApp untuk Windows"
-                  WorkingDirectory="INSTALLFOLDER"
-                  Icon="WinMixIcon"
-                  Advertise="yes" />
       </Component>
 
       <Component Id="WinMixLicenseDoc" Guid="91A4E5D2-3B60-47F8-B209-6C3D81E4A512">
@@ -57,19 +43,41 @@
       </Component>
     </ComponentGroup>
 
-    <Component Id="WinMixMenuCleanup" Directory="WinMixMenuFolder" Guid="C81F2D49-7A6B-41E3-92C5-4D8E1A730F9B">
-      <RegistryValue Root="HKLM"
+    <Component Id="WinMixStartMenuShortcut" Directory="WinMixMenuFolder" Guid="C81F2D49-7A6B-41E3-92C5-4D8E1A730F9B">
+      <Shortcut Id="StartMenuShortcut"
+                Name="WinMix"
+                Description="Volume Mixer &amp; Anti-Ducking WhatsApp untuk Windows"
+                Target="[#WinMixExe]"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="WinMixIcon.ico" />
+      <RemoveFolder Id="RemoveWinMixMenuFolder" Directory="WinMixMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKCU"
                      Key="Software\WinMix Contributors\WinMix"
-                     Name="StartMenuFolderCreated"
+                     Name="StartMenuShortcut"
                      Type="integer"
                      Value="1"
                      KeyPath="yes" />
-      <RemoveFolder Id="RemoveWinMixMenuFolder" Directory="WinMixMenuFolder" On="uninstall" />
+    </Component>
+
+    <Component Id="WinMixDesktopShortcut" Directory="DesktopFolder" Guid="E4A7C912-3F58-4B10-9D6E-8C2A1F4B5E31">
+      <Shortcut Id="DesktopShortcut"
+                Name="WinMix"
+                Description="Volume Mixer &amp; Anti-Ducking WhatsApp untuk Windows"
+                Target="[#WinMixExe]"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="WinMixIcon.ico" />
+      <RegistryValue Root="HKCU"
+                     Key="Software\WinMix Contributors\WinMix"
+                     Name="DesktopShortcut"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
     </Component>
 
     <Feature Id="MainFeature" Title="WinMix" Level="1">
       <ComponentGroupRef Id="WinMixAppComponents" />
-      <ComponentRef Id="WinMixMenuCleanup" />
+      <ComponentRef Id="WinMixStartMenuShortcut" />
+      <ComponentRef Id="WinMixDesktopShortcut" />
     </Feature>
 
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
