@@ -59,7 +59,7 @@ namespace WinMix
                 onTrayPreferenceChanged: SyncTrayMenuState);
             MainWindow = _mainWindow;
 
-            SessionEnding += (_, _) => ExitCleanly(fromWindowClose: false, interactive: false);
+            SessionEnding += (_, _) => ExitCleanly(fromWindowClose: false);
             SetupTrayIcon();
 
             _snapshotHandler = snap =>
@@ -126,7 +126,7 @@ namespace WinMix
             };
 
             var quitItem = new WinForms.ToolStripMenuItem("Keluar dari WinMix");
-            quitItem.Click += (_, _) => Dispatcher.BeginInvoke(() => ExitCleanly(fromWindowClose: false, interactive: true));
+            quitItem.Click += (_, _) => Dispatcher.BeginInvoke(() => ExitCleanly(fromWindowClose: false));
 
             menu.Items.Add(openItem);
             menu.Items.Add(_trayAntiDuckItem);
@@ -229,15 +229,13 @@ namespace WinMix
             return null;
         }
 
-        private void ExitCleanly(bool fromWindowClose, bool interactive = true)
+        private void ExitCleanly(bool fromWindowClose)
         {
             if (_isExiting)
             {
                 return;
             }
             _isExiting = true;
-
-            bool needsAudioReloadAfterRestore = _engine?.NeedsAudioServiceReloadOnExit ?? false;
 
             if (_engine != null && _snapshotHandler != null)
             {
@@ -259,21 +257,6 @@ namespace WinMix
 
             _engine?.Dispose();
             _engine = null;
-
-            if (interactive && needsAudioReloadAfterRestore)
-            {
-                var answer = MessageBox.Show(
-                    "Setting ducking Windows sudah dikembalikan ke normal di Registry.\n\n" +
-                    "Karena sebelumnya Windows Audio (Audiosrv) di-reload untuk Anti-Duck, ingin me-reload Windows Audio sekarang agar kembali normal seketika tanpa restart PC?",
-                    "WinMix — Kembalikan Audio Windows",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-
-                if (answer == MessageBoxResult.Yes)
-                {
-                    _ = RegistryDuckingGuard.ReloadAudioService();
-                }
-            }
 
             if (!fromWindowClose)
             {

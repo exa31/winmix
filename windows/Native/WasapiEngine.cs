@@ -22,20 +22,9 @@ namespace WinMix.Native
         private readonly object _snapshotLock = new();
         private long _topologyVersion;
         private int _disposed;
-        private volatile bool _audioServiceReloadedWithAntiDuck;
         private MixerSnapshot _latestSnapshot;
 
         public event Action<MixerSnapshot>? SnapshotUpdated;
-
-        /// <summary>
-        /// True if Windows Audio Service (Audiosrv) was reloaded with Do Nothing (3) during this session
-        /// and original Windows ducking preference differs, meaning Audiosrv may still hold cached 3
-        /// in memory after Registry restore on exit.
-        /// </summary>
-        public bool NeedsAudioServiceReloadOnExit =>
-            _audioServiceReloadedWithAntiDuck
-            && _config.OriginalWindowsDuckingPref.HasValue
-            && _config.OriginalWindowsDuckingPref.Value != RegistryDuckingGuard.DuckingDoNothing;
 
         public WasapiEngine(WinMixConfig config, string configPath)
         {
@@ -242,23 +231,27 @@ namespace WinMix.Native
                             uint restoreTarget = _config.OriginalWindowsDuckingPref ?? RegistryDuckingGuard.DuckingReduce80;
                             _ = RegistryDuckingGuard.SetDuckingPreference(restoreTarget);
                         }
+
+                        // Release ALL COM handles & notification sinks BEFORE restarting Audiosrv
+                        // so USB audio devices do not desync or enter a disconnect/reconnect loop!
+                        duckHook?.Dispose();
+                        duckHook = null;
+                        Volatile.Write(ref state.DuckNotificationCounter.ActiveCommSessions, 0);
+                        deviceHook?.Dispose();
+                        deviceHook = null;
+                        ReleaseCom(enumerator);
+                        enumerator = null;
+                        state.InstanceOptOutState.Clear();
+                        state.LastAppliedInstanceVols.Clear();
+                        state.OsObservedPidRoutes.Clear();
+
                         if (RegistryDuckingGuard.ReloadAudioService())
                         {
                             state.AudioServiceReloaded = true;
-                            _audioServiceReloadedWithAntiDuck = state.Ducking.AntiDuckingEnabled;
                             state.RegistryChangedThisSession = false;
-                            duckHook?.Dispose();
-                            duckHook = null;
-                            Volatile.Write(ref state.DuckNotificationCounter.ActiveCommSessions, 0);
-                            deviceHook?.Dispose();
-                            deviceHook = null;
-                            ReleaseCom(enumerator);
-                            enumerator = null;
-                            state.InstanceOptOutState.Clear();
-                            state.LastAppliedInstanceVols.Clear();
-                            state.OsObservedPidRoutes.Clear();
                             Interlocked.Increment(ref _topologyVersion);
-                            _wakeEvent.WaitOne(250);
+                            // Give USB audio drivers time to finish re-enumerating cleanly before re-attaching WASAPI
+                            _wakeEvent.WaitOne(1500);
                         }
                     }
 
@@ -292,9 +285,6 @@ namespace WinMix.Native
 
                     try
                     {
-                        var (capturingPids, captureCallName, hfpCaptureDevice) =
-                            ScanActiveCapturePids(enumerator, selfPid, state.ProcessCache);
-
                         string defaultEpId = GetDefaultRenderEndpointId(enumerator);
                         bool defaultChanged = !string.Equals(state.LastDefaultEndpointId, defaultEpId, StringComparison.OrdinalIgnoreCase);
                         if (!string.IsNullOrEmpty(defaultEpId)
@@ -321,10 +311,13 @@ namespace WinMix.Native
                             {
                                 curTopo = Interlocked.Increment(ref _topologyVersion);
                             }
-                            PurgeDisconnectedEndpoints(state, _config, validEndpointIds, defaultEpId);
+                            if (validEndpointIds.Count > 0)
+                            {
+                                PurgeDisconnectedEndpoints(state, _config, validEndpointIds);
+                                state.PreviousEndpointIds = new HashSet<string>(validEndpointIds, StringComparer.OrdinalIgnoreCase);
+                            }
                             state.OsObservedPidRoutes.Clear();
                             state.LastOsRouteRefreshUtc = utcNow;
-                            state.PreviousEndpointIds = new HashSet<string>(validEndpointIds, StringComparer.OrdinalIgnoreCase);
                             state.LastTopologyVersion = curTopo;
                         }
                         else if ((utcNow - state.LastOsRouteRefreshUtc) >= TimeSpan.FromMilliseconds(1500))
@@ -332,6 +325,15 @@ namespace WinMix.Native
                             state.OsObservedPidRoutes.Clear();
                             state.LastOsRouteRefreshUtc = utcNow;
                         }
+
+                        // Throttle capture-endpoint scanning to 4 Hz (every 250ms) or immediately on topology change
+                        // so USB headset microphones are not constantly activated/released 40 times per second.
+                        if (topologyChanged || (utcNow - state.LastCaptureScanUtc) >= TimeSpan.FromMilliseconds(250))
+                        {
+                            state.CachedCaptureScan = ScanActiveCapturePids(enumerator, selfPid, state.ProcessCache);
+                            state.LastCaptureScanUtc = utcNow;
+                        }
+                        var (capturingPids, captureCallName, hfpCaptureDevice) = state.CachedCaptureScan;
 
                         if (validEndpointIds.Count > 0 && _config.CleanOrphanedOutputs(validEndpointIds))
                         {
@@ -650,9 +652,12 @@ namespace WinMix.Native
                         }
 
                         string? hfpDevice = hfpCaptureDevice ?? btHfpRenderName;
-                        bool needsReload = !state.AudioServiceReloaded
-                            && (state.RegistryChangedThisSession
-                                || (state.Ducking.AntiDuckingEnabled && (optOutFailCount > 0 || osCommCount > 0)));
+                        // Only hint safe Tab Communications Apply when a call is actually active AND
+                        // Windows rejected session opt-out (never nag idle users to restart Audiosrv!).
+                        bool needsReload = state.Ducking.AntiDuckingEnabled
+                            && !state.AudioServiceReloaded
+                            && isCallActive
+                            && optOutFailCount > 0;
 
                         PublishSnapshot(new MixerSnapshot
                         {
@@ -1240,8 +1245,7 @@ namespace WinMix.Native
         private static void PurgeDisconnectedEndpoints(
             EngineRuntimeState state,
             WinMixConfig config,
-            HashSet<string> validEndpointIds,
-            string defaultEpId)
+            HashSet<string> validEndpointIds)
         {
             var removedEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string prevId in state.PreviousEndpointIds)
@@ -1284,6 +1288,7 @@ namespace WinMix.Native
             }
 
             // 2. Clear dead persisted Windows per-app routes pointing to unplugged devices
+            //    with a single clean null write (no double-write nudge that could flap USB devices)
             var affectedPids = new HashSet<uint>();
             foreach (var kv in state.AppliedPidRoutes)
             {
@@ -1302,7 +1307,7 @@ namespace WinMix.Native
 
             foreach (uint pid in affectedPids)
             {
-                _ = AudioRouter.NudgeApplicationToDefault(pid, defaultEpId);
+                _ = AudioRouter.SetApplicationEndpoint(pid, null);
                 state.AppliedPidRoutes.Remove(pid);
             }
 
@@ -1463,8 +1468,8 @@ namespace WinMix.Native
                     string? osRoute = AudioRouter.GetApplicationEndpoint(pid);
                     if (!string.IsNullOrEmpty(osRoute) && !validEndpointIds.Contains(osRoute))
                     {
-                        // Windows still had a stale persisted route pointing to a disconnected device — clear it!
-                        _ = AudioRouter.NudgeApplicationToDefault(pid, state.LastDefaultEndpointId);
+                        // Windows still had a stale persisted route pointing to a disconnected device — clear cleanly
+                        _ = AudioRouter.SetApplicationEndpoint(pid, null);
                         osRoute = null;
                     }
                     state.OsObservedPidRoutes[pid] = osRoute;
@@ -1674,6 +1679,8 @@ namespace WinMix.Native
             public long LastTopologyVersion { get; set; } = -1;
             public HashSet<string> PreviousEndpointIds { get; set; } = new(StringComparer.OrdinalIgnoreCase);
             public DateTime LastOsRouteRefreshUtc { get; set; } = DateTime.MinValue;
+            public DateTime LastCaptureScanUtc { get; set; } = DateTime.MinValue;
+            public (HashSet<uint> Pids, string? DetectedName, string? HfpDeviceName) CachedCaptureScan { get; set; } = (new HashSet<uint>(), null, null);
             public Dictionary<string, DateTime> LastSeenGroups { get; } = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, (float Level, float Peak)> SmoothEndpointLevels { get; } = new(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, (float Level, float Peak)> SmoothAppLevels { get; } = new(StringComparer.OrdinalIgnoreCase);

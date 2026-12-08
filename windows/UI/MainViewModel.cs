@@ -714,6 +714,7 @@ namespace WinMix.UI
         private string? _activeCallApp;
         private uint? _windowsDuckingPref;
         private bool _needsAudioServiceReload;
+        private bool _reloadHintDismissed;
         private bool _audioServiceReloaded;
         private bool _isBluetoothHfpActive;
         private string? _bluetoothHfpDeviceName;
@@ -918,18 +919,23 @@ namespace WinMix.UI
         public string DevicesSectionTitle => MasterDevices.Count > 1 ? "Master Devices" : "Device";
         public Visibility EmptyStateVisibility => AppSessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         public Visibility CallBannerVisibility => (IsCallActive || IsTestingDucking) ? Visibility.Visible : Visibility.Collapsed;
+        public void DismissReloadHint()
+        {
+            if (SetField(ref _reloadHintDismissed, true, nameof(NeedsReloadBannerVisibility)))
+            {
+                Raise(nameof(NeedsReloadBannerVisibility));
+            }
+        }
+
         public Visibility NeedsReloadBannerVisibility =>
-            (!AudioServiceReloaded && (NeedsAudioServiceReload || (AntiDuckingEnabled && OptOutFailCount > 0)))
+            (!_reloadHintDismissed && !AudioServiceReloaded && NeedsAudioServiceReload)
             ? Visibility.Visible
             : Visibility.Collapsed;
         public Visibility BluetoothHfpBannerVisibility => IsBluetoothHfpActive ? Visibility.Visible : Visibility.Collapsed;
         public Visibility ErrorBannerVisibility => string.IsNullOrEmpty(ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
 
-        public string ReloadBannerText => !AntiDuckingEnabled
-            ? "Mode Ducking Normal dikembalikan di Registry — klik 'Terapkan Live' (atau Apply di Tab Communications) agar Windows Audio langsung memakainya."
-            : (OptOutFailCount > 0 && LastOptOutHResult.HasValue
-                ? $"Windows menolak opt-out lintas app (0x{LastOptOutHResult.Value:X8}) — klik 'Terapkan Live' untuk reload Windows Audio agar Do Nothing langsung aktif."
-                : "Registry Do Nothing sudah disetel — klik 'Terapkan Live' (atau tombol Apply di Tab Communications) agar Windows Audio langsung memakainya.");
+        public string ReloadBannerText =>
+            "Jika suara musik masih diredupkan Windows saat telepon, klik 'Buka Tab Communications' lalu klik Apply/OK (aman tanpa memutus perangkat USB).";
 
         public string BluetoothHfpBannerText => string.IsNullOrWhiteSpace(BluetoothHfpDeviceName)
             ? "Bluetooth Hands-Free aktif — jika suara musik mengecil/mono saat call, ubah Mic WhatsApp ke Mic Laptop."

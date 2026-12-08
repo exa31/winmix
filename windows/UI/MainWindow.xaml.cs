@@ -149,7 +149,28 @@ namespace WinMix.UI
 
         private void OnReloadAudioServiceClick(object sender, RoutedEventArgs e)
         {
-            _engine.ReloadWindowsAudioService();
+            ConfirmAndReloadAudioService();
+        }
+
+        private void OnDismissReloadHintClick(object sender, RoutedEventArgs e)
+        {
+            _vm.DismissReloadHint();
+        }
+
+        private void ConfirmAndReloadAudioService()
+        {
+            var res = MessageBox.Show(
+                "Restart Layanan Audio Windows (Audiosrv) akan memutus sementara perangkat audio USB/Bluetooth sekitar 2 detik.\n\n" +
+                "Disarankan pakai 'Tab Communications' lalu klik Apply/OK jika tidak ingin memutus USB.\n\n" +
+                "Tetap lanjutkan restart Audiosrv?",
+                "WinMix — Konfirmasi Restart Layanan Audio",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+
+            if (res == MessageBoxResult.Yes)
+            {
+                _engine.ReloadWindowsAudioService();
+            }
         }
 
         private void OnOpenCommunicationsClick(object sender, RoutedEventArgs e)
@@ -173,10 +194,9 @@ namespace WinMix.UI
             menu.Placement = PlacementMode.Top;
 
             AddMenuHeader(menu, "Pengaturan & Perbaikan Ducking Windows");
-            AddMenuAction(menu, "⚡ Terapkan Live (Reload Windows Audio)", _vm.AudioServiceReloaded, () =>
-                _engine.ReloadWindowsAudioService());
-            AddMenuAction(menu, "🎛️ Buka Tab Communications (mmsys.cpl,,2)", false, () =>
+            AddMenuAction(menu, "🎛️ Buka Tab Communications (Apply Aman, Tanpa Putus USB)", false, () =>
                 _engine.OpenCommunicationsPanel());
+            AddMenuAction(menu, "⚡ Restart Layanan Audio Windows (Darurat)", _vm.AudioServiceReloaded, ConfirmAndReloadAudioService);
 
             menu.Items.Add(CreateSeparator());
             AddMenuAction(menu, "↺ Reset Semua Routing App ke Default", false, () =>

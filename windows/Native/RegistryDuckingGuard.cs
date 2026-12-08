@@ -86,17 +86,26 @@ namespace WinMix.Native
         }
 
         /// <summary>
-        /// Prompts once for UAC elevation to restart Windows Audio Service (Audiosrv) so
-        /// AudioSrv immediately drops cached -80% ducking and reloads UserDuckingPreference = 3.
+        /// Emergency elevated restart of Windows Audio Service (Audiosrv).
+        /// Only invoked when the user explicitly confirms from the troubleshooting menu,
+        /// because restarting Audiosrv momentarily disconnects USB/Bluetooth audio devices.
+        /// Waits until Audiosrv is cleanly back in Running state before returning.
         /// </summary>
         public static bool ReloadAudioService()
         {
             try
             {
+                const string script =
+                    "Stop-Service -Name Audiosrv -Force -ErrorAction Stop; " +
+                    "Start-Sleep -Milliseconds 600; " +
+                    "Start-Service -Name Audiosrv -ErrorAction Stop; " +
+                    "$svc = Get-Service -Name Audiosrv; " +
+                    "$svc.WaitForStatus('Running', [TimeSpan]::FromSeconds(10))";
+
                 using Process? proc = Process.Start(new ProcessStartInfo
                 {
                     FileName = "powershell.exe",
-                    Arguments = "-NoProfile -NonInteractive -WindowStyle Hidden -Command \"Restart-Service -Name Audiosrv -Force\"",
+                    Arguments = $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{script}\"",
                     UseShellExecute = true,
                     Verb = "runas",
                     WindowStyle = ProcessWindowStyle.Hidden
@@ -107,7 +116,7 @@ namespace WinMix.Native
                     return false;
                 }
 
-                if (!proc.WaitForExit(12000))
+                if (!proc.WaitForExit(15000))
                 {
                     return false;
                 }

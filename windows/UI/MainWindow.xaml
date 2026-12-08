@@ -257,7 +257,7 @@
                 </DockPanel>
             </Border>
 
-            <!-- Windows AudioSrv Reload Hint (When Windows rejects cross-app opt-out or cache needs reload) -->
+            <!-- Safe Communications Tab Hint (Only shown during active call if Windows rejects cross-app opt-out; never restarts Audiosrv) -->
             <Border Visibility="{Binding NeedsReloadBannerVisibility}"
                     Background="#20F39C12"
                     BorderBrush="#70F39C12"
@@ -266,26 +266,26 @@
                 <DockPanel LastChildFill="True">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Style="{StaticResource FlatRoundedButtonStyle}"
-                                Click="OnReloadAudioServiceClick"
+                                Click="OnOpenCommunicationsClick"
                                 Background="#33F39C12"
                                 BorderBrush="#F39C12"
                                 BorderThickness="1"
                                 Padding="8,3.5"
                                 Margin="0,0,6,0"
-                                ToolTip="Prompt UAC 1-klik untuk me-restart Audiosrv ~1 detik supaya UserDuckingPreference = 3 aktif seketika tanpa restart PC">
-                            <TextBlock Text="Terapkan Live"
+                                ToolTip="Buka panel Sound → Communications lalu klik Apply/OK (aman, tidak memutus perangkat USB)">
+                            <TextBlock Text="Buka Tab Communications"
                                        FontSize="9.5"
                                        FontWeight="Bold"
                                        Foreground="#F39C12"/>
                         </Button>
                         <Button Style="{StaticResource FlatRoundedButtonStyle}"
-                                Click="OnOpenCommunicationsClick"
+                                Click="OnDismissReloadHintClick"
                                 Background="Transparent"
                                 BorderBrush="{Binding ButtonBorderBrush}"
                                 BorderThickness="1"
                                 Padding="8,3.5"
-                                ToolTip="Buka panel Sound → Communications (pilih Do nothing lalu klik Apply)">
-                            <TextBlock Text="Tab Communications"
+                                ToolTip="Sembunyikan info ini">
+                            <TextBlock Text="Tutup"
                                        FontSize="9.5"
                                        Foreground="{Binding PrimaryTextBrush}"/>
                         </Button>
